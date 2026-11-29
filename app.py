@@ -1183,3 +1183,62 @@ def friday_result(key:str):
 @app.get("/friday-low",response_class=HTMLResponse)
 def friday_page():
     return Path(__file__).with_name("friday-low.html").read_text(encoding="utf-8")
+
+# The Strat: range-based daily candle classification, independent of KLAR KLICK.
+STRAT_JOBS={}
+def strat_type(previous,current):
+    up=current["high"]>previous["high"]
+    down=current["low"]<previous["low"]
+    return "3" if up and down else "2U" if up else "2D" if down else "1"
+
+def strat_signal(bars):
+    if len(bars)<4:return None
+    types=[strat_type(x,y) for x,y in zip(bars[-4:-1],bars[-3:])]
+    pattern="-".join(types)
+    if pattern not in ("2D-1-2U","3-1-2U"):
+        if types[-2:]!=["2D","2U"]:return None
+        pattern="2D-2U"
+    return dict(pattern=pattern,trigger=bars[-2]["high"],stop=bars[-2]["low"],close=bars[-1]["close"],date=bars[-1]["date"])
+
+def strat_worker(job,minimum,maximum):
+    try:
+        items,note=universe("SE")
+        items=[x for x in items if x.get("exchange") in ("OMXSTO","FIRST_NORTH")]
+        job.update(total=len(items),note=note)
+        if not items:raise ValueError("Ingen verifierad aktielista")
+        def one(item):
+            bars=history(item,"SE")
+            if not minimum<=bars[-1]["close"]<=maximum:return None
+            signal=strat_signal(bars)
+            return {**signal,"ticker":item["ticker"],"symbol":item["symbol"]} if signal else None
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            futures={pool.submit(one,x):x for x in items}
+            for f in as_completed(futures):
+                try:
+                    row=f.result()
+                    if row:job["rows"].append(row)
+                except Exception as exc:job["errors"].append(futures[f]["ticker"]+": "+str(exc)[:120])
+                job["done"]+=1
+        job["status"]="complete"
+    except Exception as exc:job.update(status="error",error=str(exc))
+
+@app.post("/api/the-strat")
+def strat_start(minimum:float=10,maximum:float=250):
+    from fastapi import HTTPException
+    if not 0<minimum<=maximum:raise HTTPException(400,"Ogiltigt prisintervall")
+    if any(j["status"]=="running" for j in STRAT_JOBS.values()):raise HTTPException(409,"Sökning pågår")
+    if len(STRAT_JOBS)>=10:STRAT_JOBS.pop(next(iter(STRAT_JOBS)))
+    key=uuid.uuid4().hex
+    job=STRAT_JOBS[key]=dict(status="running",total=0,done=0,rows=[],errors=[],note="")
+    threading.Thread(target=strat_worker,args=(job,minimum,maximum),daemon=True).start()
+    return {"id":key}
+
+@app.get("/api/the-strat/{key}")
+def strat_result(key:str):
+    from fastapi import HTTPException
+    if key not in STRAT_JOBS:raise HTTPException(404,"Sökningen saknas")
+    return STRAT_JOBS[key]
+
+@app.get("/the-strat",response_class=HTMLResponse)
+def strat_page():
+    return Path(__file__).with_name("the-strat.html").read_text(encoding="utf-8")
