@@ -1483,3 +1483,17 @@ def adaptive_download(key:str):
 
 @app.get("/adaptive",response_class=HTMLResponse)
 def adaptive_page():return Path(__file__).with_name("adaptive.html").read_text(encoding="utf-8")
+
+@app.get("/api/red50/{key}/download")
+def red_download(key:str):
+    from fastapi import HTTPException
+    from fastapi.responses import StreamingResponse
+    j=RED_JOBS.get(key)
+    if not j or j["status"]!="complete":raise HTTPException(404,"Resultat saknas")
+    def stream():
+        yield '{"meta":'+json.dumps({k:v for k,v in j.items() if k not in ("rows","folder")})+',"rows":['
+        for i,name in enumerate(j["rows"]):
+            if i:yield ","
+            yield (Path(j["folder"])/name).read_text(encoding="utf-8")
+        yield "]}"
+    return StreamingResponse(stream(),media_type="application/json",headers={"Content-Disposition":'attachment; filename="quant-lab-backtest.json"'})
