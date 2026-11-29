@@ -1242,3 +1242,93 @@ def strat_result(key:str):
 @app.get("/the-strat",response_class=HTMLResponse)
 def strat_page():
     return Path(__file__).with_name("the-strat.html").read_text(encoding="utf-8")
+
+
+# ROD 50 research: independent next-session limit simulations.
+RED_JOBS={}
+def red_test(bars, minimum, maximum, risk):
+    import math
+    names=["ROD25","ROD50","ROD75","ROD100","KLAR KLICK","THE STRAT EOD"]
+    out={n:[] for n in names}
+    for i in range(3,len(bars)):
+        p,a,b,c=bars[i-3:i+1]
+        if not minimum<=c["close"]<=maximum:continue
+        setups=[]
+        o,s=a["open"],a["close"]
+        if o>s and b["close"]>b["open"] and c["close"]>c["open"]:
+            for f in (25,50,75,100):setups.append(("ROD"+str(f),s+(o-s)*f/100,s,o+2*(o-s)))
+            if b["open"]<s<b["close"]<=o and c["close"]>o:
+                setups.append(("KLAR KLICK",o,s,o+2*(o-s)))
+        if strat_signal(bars[i-3:i+1]) and c["close"]>b["high"]:
+            e,sl=b["high"],b["low"]
+            if e>sl:setups.append(("THE STRAT EOD",e,sl,e+2*(e-sl)))
+        for n,e,sl,tp in setups:
+            if e<=sl:continue
+            row=dict(signal=c["date"],entry=e,stop=sl,target=tp,status="pending",pnl=0,R=0,ambiguous=False)
+            out[n].append(row)
+            if i+1==len(bars):continue
+            d=bars[i+1]
+            if d["open"]<=sl:row["status"]="gap_below_stop";continue
+            if d["low"]>e:row["status"]="missed";continue
+            fill=min(e,d["open"])
+            qty=math.floor(risk/(e-sl))
+            if qty<1:row["status"]="size_zero";continue
+            row.update(fill=fill,buy=d["date"],qty=qty,capital=qty*fill,status="open")
+            for j in range(i+1,len(bars)):
+                z=bars[j]
+                stop=z["low"]<=sl
+                target=z["high"]>=tp
+                # On a limit-fill day the high may precede the fill.
+                if j==i+1 and d["open"]>e and target:
+                    row["ambiguous"]=True
+                    target=False
+                if j>i+1 and z["open"]<=sl:price=z["open"];status="SL"
+                elif j>i+1 and z["open"]>=tp:price=z["open"];status="TP"
+                elif stop:price=sl;status="SL";row["ambiguous"] |= target
+                elif target:price=tp;status="TP"
+                else:continue
+                pnl=(price-fill)*qty
+                row.update(status=status,sell=z["date"],exit=price,pnl=round(pnl,4),R=round(pnl/risk,6),days=j-i)
+                break
+            if row["status"]=="open":row["unrealized"]=round((bars[-1]["close"]-fill)*qty,4)
+    return out
+
+def red_worker(job,minimum,maximum,risk):
+    try:
+        items,note=universe("SE")
+        items=[x for x in items if x.get("exchange") in ("OMXSTO","FIRST_NORTH")]
+        job.update(total=len(items),note=note)
+        if not items:raise ValueError("Ingen aktielista")
+        def one(item):
+            bars=history(item,"SE","5y")
+            return dict(ticker=item["ticker"],first=bars[0]["date"],last=bars[-1]["date"],bars=len(bars),methods=red_test(bars,minimum,maximum,risk))
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            futures={pool.submit(one,x):x for x in items}
+            for f in as_completed(futures):
+                try:job["rows"].append(f.result())
+                except Exception as exc:job["errors"].append(futures[f]["ticker"]+": "+str(exc)[:150])
+                job["done"]+=1
+        job["status"]="complete"
+    except Exception as exc:job.update(status="error",error=str(exc))
+
+@app.post("/api/red50")
+def red_start(minimum:float=10,maximum:float=250,risk:float=150):
+    from fastapi import HTTPException
+    if not 0<minimum<=maximum or not 0<risk<=100000:raise HTTPException(400,"Ogiltiga inställningar")
+    if any(j["status"]=="running" for j in RED_JOBS.values()):raise HTTPException(409,"Backtest pågår redan")
+    RED_JOBS.clear()
+    key=uuid.uuid4().hex
+    job=RED_JOBS[key]=dict(status="running",total=0,done=0,rows=[],errors=[],note="",minimum=minimum,maximum=maximum,risk=risk)
+    threading.Thread(target=red_worker,args=(job,minimum,maximum,risk),daemon=True).start()
+    return {"id":key}
+
+@app.get("/api/red50/{key}")
+def red_result(key:str):
+    from fastapi import HTTPException
+    if key not in RED_JOBS:raise HTTPException(404,"Backtest saknas")
+    j=RED_JOBS[key]
+    return j if j["status"]!="running" else {k:v for k,v in j.items() if k!="rows"}
+
+@app.get("/red50",response_class=HTMLResponse)
+def red_page():
+    return Path(__file__).with_name("red50.html").read_text(encoding="utf-8")
