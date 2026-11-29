@@ -1315,7 +1315,8 @@ def red_worker(job,minimum,maximum,risk):
 def red_start(minimum:float=10,maximum:float=250,risk:float=150):
     from fastapi import HTTPException
     if not 0<minimum<=maximum or not 0<risk<=100000:raise HTTPException(400,"Ogiltiga inställningar")
-    if any(j["status"]=="running" for j in RED_JOBS.values()):raise HTTPException(409,"Backtest pågår redan")
+    for key,j in RED_JOBS.items():
+        if j["status"]=="running":return {"id":key,"resumed":True}
     RED_JOBS.clear()
     key=uuid.uuid4().hex
     job=RED_JOBS[key]=dict(status="running",total=0,done=0,rows=[],errors=[],note="",minimum=minimum,maximum=maximum,risk=risk)
@@ -1332,3 +1333,7 @@ def red_result(key:str):
 @app.get("/red50",response_class=HTMLResponse)
 def red_page():
     return Path(__file__).with_name("red50.html").read_text(encoding="utf-8")
+
+@app.get("/api/red50-current")
+def red_current():
+    return {"id":next(iter(RED_JOBS),None)}
