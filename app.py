@@ -1252,7 +1252,24 @@ def red_test(bars, minimum, maximum, risk):
     for family in ("ENGULFING","INSIDE BREAK","SWEEP","GAP RECLAIM","MOMENTUM","FRIDAY LOW","PIERCING"):
         for rr in (1,2,3): names.append(f"{family} {rr}R")
     out={n:[] for n in names}
-    for i in range(3,len(bars)):
+    ema={}
+    for i in range(len(bars)):
+        close=bars[i]["close"]
+        for n in (5,9,10,20,21,50,100,200):
+            ema[n]=close if n not in ema else ema[n]+2/(n+1)*(close-ema[n])
+        if i<3:continue
+        features={}
+        for n in (5,9,10,20,21,50,100,200):
+            if i+1>=n:
+                features["EMA"+str(n)]=round(ema[n],6)
+                features["SMA"+str(n)]=round(sum(z["close"] for z in bars[i-n+1:i+1])/n,6)
+        for n in (7,9,14,21):
+            if i>=n:
+                changes=[bars[k]["close"]-bars[k-1]["close"] for k in range(i-n+1,i+1)]
+                gain=sum(max(v,0) for v in changes); loss=sum(max(-v,0) for v in changes)
+                features["RSI_simple"+str(n)]=round(100*gain/(gain+loss),4) if gain+loss else 50
+                features["ATR_simple"+str(n)]=round(sum(max(bars[k]["high"]-bars[k]["low"],abs(bars[k]["high"]-bars[k-1]["close"]),abs(bars[k]["low"]-bars[k-1]["close"])) for k in range(i-n+1,i+1))/n,6)
+
         p,a,b,c=bars[i-3:i+1]
         if not minimum<=c["close"]<=maximum:continue
         setups=[]
@@ -1275,9 +1292,16 @@ def red_test(bars, minimum, maximum, risk):
         for family,e,sl in candidates:
             if e>sl>0:
                 for rr in (1,2,3): setups.append((f"{family} {rr}R",e,sl,e+rr*(e-sl)))
+        base=list(setups)
+        for n,e,sl,tp in base:
+            if i+1<len(bars):
+                op=bars[i+1]["open"]
+                if op>sl:
+                    setups.append((n+" OPEN",op,sl,op+(op-sl)*(tp-e)/(e-sl)))
         for n,e,sl,tp in setups:
+            out.setdefault(n,[])
             if e<=sl:continue
-            row=dict(signal=c["date"],entry=e,stop=sl,target=tp,status="pending",pnl=0,R=0,ambiguous=False)
+            row=dict(signal=c["date"],entry=e,stop=sl,target=tp,status="pending",pnl=0,R=0,ambiguous=False,signalClose=c["close"],features=features)
             out[n].append(row)
             if i+1==len(bars):continue
             d=bars[i+1]
