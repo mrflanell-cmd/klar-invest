@@ -1118,3 +1118,68 @@ def chart_search(q: str = ""):
         return {"results":rows[:12]}
     except Exception:
         raise HTTPException(502,"Aktiesökning tillfälligt otillgänglig")
+
+
+# Independent Friday Low research scanner.
+FRIDAY_JOBS = {}
+
+def friday_stats(bars, minimum, maximum, color):
+    counts = dict(n=0, hit=0, touch=0, gap=0, reclaim=0, above_close=0, penetration=0.0)
+    for f,m in zip(bars,bars[1:]):
+        fd,md = dt.date.fromisoformat(f["date"]),dt.date.fromisoformat(m["date"])
+        if fd.weekday()!=4 or md-fd!=dt.timedelta(days=3) or not minimum<=f["close"]<=maximum:
+            continue
+        if color=="red" and f["close"]>=f["open"]: continue
+        if color=="green" and f["close"]<=f["open"]: continue
+        level=f["low"]; hit=m["low"]<=level
+        counts["n"]+=1
+        counts["hit"]+=int(hit)
+        counts["touch"]+=int(m["low"]<=level<=m["high"])
+        counts["gap"]+=int(m["open"]<level)
+        counts["reclaim"]+=int(hit and m["close"]>level)
+        counts["above_close"]+=int(m["close"]>f["close"])
+        if hit: counts["penetration"]+=100*(level-m["low"])/level
+    return counts
+
+def friday_worker(job,minimum,maximum,color):
+    try:
+        items,note=universe("SE")
+        items=[x for x in items if x.get("exchange") in ("OMXSTO","FIRST_NORTH")]
+        job.update(total=len(items),note=note)
+        if not items: raise ValueError("Ingen verifierad aktielista")
+        def one(item):
+            bars=history(item,"SE","5y")
+            stats=friday_stats(bars,minimum,maximum,color)
+            return {**stats,"ticker":item["ticker"],"symbol":item["symbol"],"first":bars[0]["date"],"last":bars[-1]["date"]}
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            futures={pool.submit(one,x):x for x in items}
+            for future in as_completed(futures):
+                try: job["rows"].append(future.result())
+                except Exception as exc: job["errors"].append(futures[future]["ticker"]+": "+str(exc)[:160])
+                job["done"]+=1
+        job["status"]="complete"
+    except Exception as exc:
+        job.update(status="error",error=str(exc))
+
+@app.post("/api/friday-low")
+def friday_start(minimum:float=10,maximum:float=250,color:str="all"):
+    from fastapi import HTTPException
+    if not 0<minimum<=maximum or color not in ("all","red","green"):
+        raise HTTPException(400,"Ogiltiga filter")
+    if any(j["status"]=="running" for j in FRIDAY_JOBS.values()):
+        raise HTTPException(409,"En Friday Low-sökning pågår redan")
+    if len(FRIDAY_JOBS)>=10: FRIDAY_JOBS.pop(next(iter(FRIDAY_JOBS)))
+    key=uuid.uuid4().hex
+    job=FRIDAY_JOBS[key]=dict(status="running",total=0,done=0,rows=[],errors=[],note="")
+    threading.Thread(target=friday_worker,args=(job,minimum,maximum,color),daemon=True).start()
+    return {"id":key}
+
+@app.get("/api/friday-low/{key}")
+def friday_result(key:str):
+    from fastapi import HTTPException
+    if key not in FRIDAY_JOBS: raise HTTPException(404,"Sökningen saknas")
+    return FRIDAY_JOBS[key]
+
+@app.get("/friday-low",response_class=HTMLResponse)
+def friday_page():
+    return Path(__file__).with_name("friday-low.html").read_text(encoding="utf-8")
