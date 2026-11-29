@@ -1248,7 +1248,9 @@ def strat_page():
 RED_JOBS={}
 def red_test(bars, minimum, maximum, risk):
     import math
-    names=["ROD25","ROD50","ROD75","ROD100","KLAR KLICK","THE STRAT EOD"]
+    names=["ROD"+str(f) for f in range(10,101,10)]+["ROD25","ROD75","KLAR KLICK","THE STRAT EOD"]
+    for family in ("ENGULFING","INSIDE BREAK","SWEEP","GAP RECLAIM","MOMENTUM","FRIDAY LOW","PIERCING"):
+        for rr in (1,2,3): names.append(f"{family} {rr}R")
     out={n:[] for n in names}
     for i in range(3,len(bars)):
         p,a,b,c=bars[i-3:i+1]
@@ -1256,12 +1258,23 @@ def red_test(bars, minimum, maximum, risk):
         setups=[]
         o,s=a["open"],a["close"]
         if o>s and b["close"]>b["open"] and c["close"]>c["open"]:
-            for f in (25,50,75,100):setups.append(("ROD"+str(f),s+(o-s)*f/100,s,o+2*(o-s)))
-            if b["open"]<s<b["close"]<=o and c["close"]>o:
+            for f in sorted(set(range(10,101,10))|{25,75}):setups.append(("ROD"+str(f),s+(o-s)*f/100,s,o+2*(o-s)))
+            if b["open"]<s<b["close"]<=o and c["close"]>o and c["close"]>b["close"]:
                 setups.append(("KLAR KLICK",o,s,o+2*(o-s)))
         if strat_signal(bars[i-3:i+1]) and c["close"]>b["high"]:
             e,sl=b["high"],b["low"]
             if e>sl:setups.append(("THE STRAT EOD",e,sl,e+2*(e-sl)))
+        candidates=[]
+        if b["close"]<b["open"] and c["close"]>c["open"] and c["open"]<=b["close"] and c["close"]>=b["open"]: candidates.append(("ENGULFING",b["open"],min(b["low"],c["low"])))
+        if b["high"]<=a["high"] and b["low"]>=a["low"] and c["close"]>b["high"]: candidates.append(("INSIDE BREAK",b["high"],b["low"]))
+        if c["low"]<b["low"] and c["close"]>b["low"]: candidates.append(("SWEEP",b["low"],c["low"]))
+        if c["open"]<b["low"] and c["close"]>b["low"]: candidates.append(("GAP RECLAIM",b["low"],c["low"]))
+        if i>=20 and c["close"]>max(z["high"] for z in bars[i-20:i]): candidates.append(("MOMENTUM",max(z["high"] for z in bars[i-20:i]),c["low"]))
+        if dt.date.fromisoformat(c["date"]).weekday()==4: candidates.append(("FRIDAY LOW",c["low"],c["low"]-(c["high"]-c["low"])))
+        if b["close"]<b["open"] and c["close"]>c["open"] and c["open"]<b["close"] and (b["open"]+b["close"])/2<c["close"]<b["open"]: candidates.append(("PIERCING",b["close"]+(b["open"]-b["close"])/2,min(b["low"],c["low"])))
+        for family,e,sl in candidates:
+            if e>sl>0:
+                for rr in (1,2,3): setups.append((f"{family} {rr}R",e,sl,e+rr*(e-sl)))
         for n,e,sl,tp in setups:
             if e<=sl:continue
             row=dict(signal=c["date"],entry=e,stop=sl,target=tp,status="pending",pnl=0,R=0,ambiguous=False)
@@ -1312,7 +1325,7 @@ def red_worker(job,minimum,maximum,risk):
     except Exception as exc:job.update(status="error",error=str(exc))
 
 @app.post("/api/red50")
-def red_start(minimum:float=10,maximum:float=250,risk:float=150):
+def red_start(minimum:float=8,maximum:float=1000000,risk:float=150):
     from fastapi import HTTPException
     if not 0<minimum<=maximum or not 0<risk<=100000:raise HTTPException(400,"Ogiltiga inställningar")
     for key,j in RED_JOBS.items():
