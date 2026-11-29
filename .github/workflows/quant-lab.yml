@@ -4,8 +4,6 @@ on:
   push:
     paths:
       - '.github/workflows/quant-lab.yml'
-  schedule:
-    - cron: '30 17 * * 1-5'
 permissions:
   contents: write
 concurrency:
