@@ -1318,8 +1318,9 @@ def red_worker(job,minimum,maximum,risk):
         with ThreadPoolExecutor(max_workers=4) as pool:
             futures={pool.submit(one,x):x for x in items}
             for f in as_completed(futures):
-                try:job["rows"].append(f.result())
+                try:result=f.result(); folder=Path(job["folder"]); path=folder / (str(job["done"])+".json"); path.write_text(json.dumps(result),encoding="utf-8"); job["rows"].append(path.name)
                 except Exception as exc:job["errors"].append(futures[f]["ticker"]+": "+str(exc)[:150])
+                futures.pop(f,None)
                 job["done"]+=1
         job["status"]="complete"
     except Exception as exc:job.update(status="error",error=str(exc))
@@ -1332,7 +1333,9 @@ def red_start(minimum:float=8,maximum:float=1000000,risk:float=150):
         if j["status"]=="running":return {"id":key,"resumed":True}
     RED_JOBS.clear()
     key=uuid.uuid4().hex
-    job=RED_JOBS[key]=dict(status="running",total=0,done=0,rows=[],errors=[],note="",minimum=minimum,maximum=maximum,risk=risk)
+    import tempfile
+    folder=tempfile.mkdtemp(prefix="quant-")
+    job=RED_JOBS[key]=dict(folder=folder,status="running",total=0,done=0,rows=[],errors=[],note="",minimum=minimum,maximum=maximum,risk=risk)
     threading.Thread(target=red_worker,args=(job,minimum,maximum,risk),daemon=True).start()
     return {"id":key}
 
@@ -1341,7 +1344,15 @@ def red_result(key:str):
     from fastapi import HTTPException
     if key not in RED_JOBS:raise HTTPException(404,"Backtest saknas")
     j=RED_JOBS[key]
-    return j if j["status"]!="running" else {k:v for k,v in j.items() if k!="rows"}
+    return {k:v for k,v in j.items() if k not in ("rows","folder")} | {"rowCount":len(j["rows"])}
+
+@app.get("/api/red50/{key}/rows")
+def red_rows(key:str, offset:int=0):
+    from fastapi import HTTPException
+    j=RED_JOBS.get(key)
+    if not j:raise HTTPException(404,"Backtest saknas")
+    if offset<0:raise HTTPException(400,"Ogiltig offset")
+    return {"rows":[json.loads((Path(j["folder"])/name).read_text(encoding="utf-8")) for name in j["rows"][offset:offset+5]]}
 
 @app.get("/red50",response_class=HTMLResponse)
 def red_page():
