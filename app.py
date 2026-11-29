@@ -1385,3 +1385,101 @@ def red_page():
 @app.get("/api/red50-current")
 def red_current():
     return {"id":next(iter(RED_JOBS),None)}
+
+
+
+# Adaptive Reward: chronological portfolio-independent daily replay.
+ADAPT_JOBS={}
+def adaptive_replay(data, risk, minimum, maximum, up, down, fixed=None):
+    import math
+    from collections import defaultdict
+    days=defaultdict(list)
+    for ticker,bars in data.items():
+        for i,z in enumerate(bars): days[z["date"]].append((ticker,i,z))
+    reward=2.0 if fixed is None else fixed
+    pending={}; active={}; trades=[]; equity=peak=dd=0
+    for date, entries in sorted(days.items()):
+        closed=[]
+        for ticker,i,z in sorted(entries):
+            if ticker in pending:
+                e,sl,rr,signal=pending.pop(ticker)
+                if z["open"]>sl and z["low"]<=e:
+                    fill=min(e,z["open"]); qty=math.floor(risk/(e-sl))
+                    if qty>0: active[ticker]=dict(ticker=ticker,signal=signal,buy=date,fill=fill,stop=sl,target=fill+rr*(fill-sl),reward=rr,qty=qty,limit=e)
+            if ticker in active:
+                t=active[ticker]; sl=t["stop"]; tp=t["target"]
+                if t["buy"]!=date and z["open"]<=sl: status,price="SL",z["open"]
+                elif t["buy"]!=date and z["open"]>=tp: status,price="TP",z["open"]
+                elif z["low"]<=sl: status,price="SL",sl
+                elif z["high"]>=tp and (t["buy"]!=date or z["open"]<=t["limit"]): status,price="TP",tp
+                else: continue
+                t.update(sell=date,status=status,exit=price,pnl=round((price-t["fill"])*t["qty"],4))
+                closed.append(t); del active[ticker]
+        for t in sorted(closed,key=lambda t:t["ticker"]):
+            trades.append(t); equity+=t["pnl"]
+            if fixed is None: reward=round(max(1,min(3,reward+(up if t["status"]=="TP" else -down))),6)
+        peak=max(peak,equity); dd=max(dd,peak-equity)
+        for ticker,i,c in entries:
+            if ticker in active or i<2 or not minimum<=c["close"]<=maximum:continue
+            a,b,c=data[ticker][i-2:i+1]; o,s=a["open"],a["close"]
+            if o>s>0 and b["close"]>b["open"] and b["open"]<s<b["close"]<=o and c["close"]>c["open"] and c["close"]>max(o,b["close"]):
+                pending[ticker]=(o,s,reward,date)
+    wins=[t for t in trades if t["pnl"]>0]; losses=[t for t in trades if t["pnl"]<0]
+    gross=sum(t["pnl"] for t in wins); loss=-sum(t["pnl"] for t in losses)
+    return dict(summary=dict(closed=len(trades),winPct=100*len(wins)/len(trades) if trades else None,net=round(equity,2),profitFactor=gross/loss if loss else None,drawdown=round(dd,2),open=len(active),pending=len(pending),finalReward=reward),trades=trades,openTrades=list(active.values()))
+
+def adaptive_worker(job,minimum,maximum,risk):
+    try:
+        items,note=universe("SE"); items=[x for x in items if x.get("exchange") in ("OMXSTO","FIRST_NORTH")]
+        job.update(total=len(items),note=note); data={}
+        def one(x):return history(x,"SE","5y")
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            fs={pool.submit(one,x):x for x in items}
+            for f in as_completed(fs):
+                ticker=fs[f]["ticker"]
+                try:
+                    bars=f.result()
+                    if not bars:raise ValueError("Ingen kursdata")
+                    data[ticker]=bars
+                except Exception as e:job["errors"].append(ticker+": "+str(e)[:150])
+                job["done"]+=1
+        if not data:raise ValueError("Ingen kursdata")
+        job["status"]="calculating"
+        models={}
+        for name,u,d,fixed in [("Original 2R",0,0,2),("Fast 1R",0,0,1),("Fast 1.25R",0,0,1.25),("Fast 1.5R",0,0,1.5),("A",.1,.1,None),("B",.2,.2,None),("C Hybrid",.1,.2,None),("D Hybrid",.2,.1,None)]:
+            models[name]=adaptive_replay(data,risk,minimum,maximum,u,d,fixed)
+        report=dict(meta=dict(minimum=minimum,maximum=maximum,risk=risk,coverage={k:[v[0]["date"],v[-1]["date"],len(v)] for k,v in data.items()},errors=job["errors"],assumptions="5y daily; green confirmation; next-session limit at red open; stop red close; target from actual fill; one open trade per ticker; global reward updated after daily exits in ticker order; no capital cap or costs; stop first on ambiguous bars; current universe"),models=models)
+        Path(job["file"]).write_text(json.dumps(report),encoding="utf-8")
+        job["summaries"]={k:v["summary"] for k,v in models.items()};job["status"]="complete"
+    except Exception as e:job.update(status="error",error=str(e))
+
+@app.post("/api/adaptive")
+def adaptive_start(minimum:float=8,maximum:float=1000000,risk:float=150):
+    from fastapi import HTTPException
+    import tempfile
+    if not 0<minimum<=maximum or not 0<risk<=100000:raise HTTPException(400,"Ogiltiga inställningar")
+    for key,j in ADAPT_JOBS.items():
+        if j["status"] in ("running","calculating"):return {"id":key}
+    key=uuid.uuid4().hex
+    job=ADAPT_JOBS[key]=dict(status="running",total=0,done=0,errors=[],file=str(Path(tempfile.mkdtemp())/"adaptive-reward.json"))
+    threading.Thread(target=adaptive_worker,args=(job,minimum,maximum,risk),daemon=True).start()
+    return {"id":key}
+
+@app.get("/api/adaptive-current")
+def adaptive_current():return {"id":next(reversed(ADAPT_JOBS),None)}
+
+@app.get("/api/adaptive/{key}")
+def adaptive_status(key:str):
+    from fastapi import HTTPException
+    if key not in ADAPT_JOBS:raise HTTPException(404,"Backtest saknas")
+    return {k:v for k,v in ADAPT_JOBS[key].items() if k!="file"}
+
+@app.get("/api/adaptive/{key}/download")
+def adaptive_download(key:str):
+    from fastapi import HTTPException
+    j=ADAPT_JOBS.get(key)
+    if not j or j["status"]!="complete":raise HTTPException(404,"Resultat saknas")
+    return FileResponse(j["file"],media_type="application/json",filename="adaptive-reward.json")
+
+@app.get("/adaptive",response_class=HTMLResponse)
+def adaptive_page():return Path(__file__).with_name("adaptive.html").read_text(encoding="utf-8")
