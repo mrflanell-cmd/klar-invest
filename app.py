@@ -197,10 +197,15 @@ def universe(market):
             pass
     if not items:
         raise ValueError("Kunde inte hämta någon aktielista. Försök igen senare.")
-    # Include the known Stockholm listing even if the metadata feed omits it.
-    if not any(x.get("symbol") == "LOOMIS.ST" for x in items):
-        items.append({"ticker":"LOOMIS","symbol":"LOOMIS.ST",
-                      "name":"Loomis AB","exchange":"OMXSTO"})
+    # Supplement the metadata feed with known Stockholm listings.
+    for ticker, symbol, name in (
+        ("LOOMIS", "LOOMIS.ST", "Loomis AB"),
+        ("NOBA", "NOBA.ST", "NOBA Bank Group AB"),
+        ("OCTV_SDB", "OCTV-SDB.ST", "Octave Intelligence SDB"),
+        ("TRUE_B", "TRUE-B.ST", "Truecaller AB Class B"),
+    ):
+        if not any(x.get("symbol") == symbol for x in items):
+            items.append({"ticker":ticker,"symbol":symbol,"name":name,"exchange":"OMXSTO"})
     # Augment with Nasdaq's live First North listings when the feed identifies Sweden.
     first_north, fn_errors = first_north_sweden_universe()
     existing = {item["symbol"] for item in items}
@@ -987,12 +992,13 @@ def run_unified_scan(job_id, options):
                     break
                 item,bars,error=future.result()
                 job["processed"] += 1
-                if item["ticker"] == "LOOMIS":
-                    job["diagnostics"]["LOOMIS"] = ("Kursfel: " + error) if error else (
+                if item["ticker"] in ("LOOMIS","NOBA","OCTV_SDB","OCTV-SDB","TRUE_B"):
+                    job["diagnostics"][item["ticker"]] = ("Kursfel: " + error) if error else (
                         "Senaste datum: " + bars[-1]["date"] + "; O/C: " +
                         str(round(bars[-2]["open"],2)) + "/" + str(round(bars[-2]["close"],2)) +
                         " → " + str(round(bars[-1]["open"],2)) + "/" + str(round(bars[-1]["close"],2)) +
-                        "; tvåljusmatch: " + str(any(p[0]=="two_candles" for p in unified_patterns(bars))))
+                        "; tvåljusmatch: " + str(any(p[0]=="two_candles" for p in unified_patterns(bars))) +
+                        "; bekräftad: " + str(any(p[0]=="klar_klick" for p in unified_patterns(bars))))
                 if error:
                     job["errors"] += 1
                     if len(job["error_examples"]) < 15:
