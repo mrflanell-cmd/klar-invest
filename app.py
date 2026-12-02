@@ -131,6 +131,33 @@ def first_north_sweden_universe():
             break
     return list({item["symbol"]: item for item in items}.values()), errors
 
+def tradingview_sweden_universe():
+    """Supplement Swedish equity coverage from the live country scanner."""
+    items, errors = [], []
+    for offset in range(0, 10000, 250):
+        try:
+            response = requests.post("https://scanner.tradingview.com/sweden/scan",
+                json={"filter":[{"left":"type","operation":"equal","right":"stock"}],
+                      "columns":["name","description","exchange","type","currency"],
+                      "sort":{"sortBy":"name","sortOrder":"asc"},"range":[offset,offset+250]},
+                headers={"User-Agent":"Mozilla/5.0"},timeout=25)
+            response.raise_for_status()
+            payload=response.json()
+            rows=payload.get("data",[])
+            for row in rows:
+                t,name,exchange,kind,currency=row["d"]
+                if currency!="SEK" or kind!="stock": continue
+                prefix=str(row.get("s","")).split(":")[0].upper()
+                market={"OMXSTO":"OMXSTO","NGM":"NGM","SPOTLIGHT":"SPOTLIGHT","FIRSTNORTH":"FIRST_NORTH"}.get(prefix)
+                if not market or not re.fullmatch(r"[A-Z0-9._ -]{1,24}",str(t).upper()): continue
+                ticker=str(t).upper()
+                items.append({"ticker":ticker,"symbol":re.sub(r"[ ._]","-",ticker)+".ST","name":name or ticker,"exchange":market})
+            if len(rows)<250: break
+        except Exception as exc:
+            errors.append(str(exc)[:120])
+            break
+    return items, errors
+
 def universe(market):
     if market == "COM":
         return commodity_universe("all")
@@ -195,6 +222,10 @@ def universe(market):
                 error_text += " Reservlista från 2024, ej komplett."
         except requests.RequestException:
             pass
+    live_items, live_errors = tradingview_sweden_universe()
+    known = {x["symbol"] for x in items}
+    items.extend(x for x in live_items if x["symbol"] not in known)
+    error_text += " TradingView-tillägg: " + str(len(live_items)) + " instrument (före deduplicering). " + (" Flödesfel: " + "; ".join(live_errors) if live_errors else "")
     if not items:
         raise ValueError("Kunde inte hämta någon aktielista. Försök igen senare.")
     # Supplement the metadata feed with known Stockholm listings.
@@ -961,14 +992,15 @@ def run_unified_scan(job_id, options):
         if options.nasdaq_stockholm: allowed.add("OMXSTO")
         if options.first_north: allowed.add("FIRST_NORTH")
         if options.ngm: allowed.add("NGM")
+        if options.spotlight: allowed.add("SPOTLIGHT")
         selected = list({x["symbol"]:x for x in items if x.get("exchange") in allowed}.values())
         job["total"] = len(selected)
         job["source_note"] = note
         job["diagnostics"] = {"LOOMIS": "Väntar på kurskontroll"}
         job["market_counts"] = {k:sum(x.get("exchange")==k for x in selected)
-                                for k in ("OMXSTO","FIRST_NORTH","NGM")}
-        if options.spotlight:
-            job["warnings"].append("Spotlight saknar verifierad datakälla och kan inte skannas.")
+                                for k in ("OMXSTO","FIRST_NORTH","NGM","SPOTLIGHT")}
+        if options.spotlight and not job["market_counts"].get("SPOTLIGHT"):
+            job["warnings"].append("Spotlight: inga instrument hämtade; täckning saknas.")
         if options.first_north and not job["market_counts"]["FIRST_NORTH"]:
             job["warnings"].append("First North kunde inte verifieras; ofullständig täckning.")
         if not selected:
