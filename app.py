@@ -1535,3 +1535,109 @@ def red_download(key:str):
             yield (Path(j["folder"])/name).read_text(encoding="utf-8")
         yield "]}"
     return StreamingResponse(stream(),media_type="application/json",headers={"Content-Disposition":'attachment; filename="quant-lab-backtest.json"'})
+
+
+# Aktiepris 2R: separate historical replay, same signal and budget for both models.
+PRICE_JOBS={}
+PRICE_LOCK=threading.Lock()
+
+def price_replay(bars, model):
+    import math
+    trades=[]; active=None; pending=None
+    for i,z in enumerate(bars):
+        if pending:
+            e,body,signal=pending; pending=None
+            if z["low"]<=e:
+                fill=min(e,z["open"]); qty=math.floor(2500/fill)
+                if qty:
+                    risk=fill if model=="AKTIEPRIS 2R" else qty*(fill-body)
+                    if risk>0:
+                        active=dict(signal=signal,buy=z["date"],fill=fill,qty=qty,capital=qty*fill,risk=risk,stop=fill-risk/qty,target=fill+2*risk/qty,limit=e,status="open")
+        if active:
+            t=active; sl=t["stop"]; tp=t["target"]; first=t["buy"]==z["date"]
+            hit_sl=z["low"]<=sl; hit_tp=z["high"]>=tp
+            price=None
+            if not first and z["open"]<=sl: price=z["open"]; status="SL"
+            elif not first and z["open"]>=tp: price=z["open"]; status="TP"
+            elif hit_sl: price=sl; status="SL"
+            elif hit_tp and (not first or z["open"]<=t["limit"]): price=tp; status="TP"
+            if price is not None:
+                t.update(sell=z["date"],exit=price,status=status,pnl=round((price-t["fill"])*t["qty"],6),ambiguous=hit_sl and hit_tp)
+                trades.append(t); active=None
+        if not active and i>=2 and 10<=z["close"]<=250:
+            for name,red,confirmation in unified_patterns(bars[i-2:i+1]):
+                if name=="klar_klick": pending=(red["open"],red["close"],z["date"])
+    if active:
+        active["unrealized"]=round((bars[-1]["close"]-active["fill"])*active["qty"],6)
+        trades.append(active)
+    return trades
+
+def price_summary(rows):
+    closed=[t for t in rows if t["status"]!="open"]
+    wins=[t for t in closed if t["pnl"]>0]; losses=[t for t in closed if t["pnl"]<0]
+    gross=sum(t["pnl"] for t in wins); loss=-sum(t["pnl"] for t in losses)
+    daily={}
+    for t in closed: daily[t["sell"]]=daily.get(t["sell"],0)+t["pnl"]
+    eq=peak=dd=0
+    for day in sorted(daily):
+        eq+=daily[day]; peak=max(peak,eq); dd=max(dd,peak-eq)
+    return dict(closed=len(closed),wins=len(wins),losses=len(losses),winPct=round(100*len(wins)/len(closed),2) if closed else None,net=round(eq,2),profitFactor=round(gross/loss,3) if loss else None,drawdown=round(dd,2),open=len(rows)-len(closed))
+
+def price_worker(job):
+    try:
+        items,note=universe("SE")
+        items=list({x["symbol"]:x for x in items if x.get("exchange") in ("OMXSTO","FIRST_NORTH")}.values())
+        job.update(total=len(items),note=note)
+        if not items: raise ValueError("Ingen aktielista")
+        models={k:[] for k in ("AKTIEPRIS 2R","KLAR KLICK 2R")}; coverage={}
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            fs={pool.submit(history,x,"SE","5y"):x for x in items}
+            for f in as_completed(fs):
+                item=fs[f]; ticker=item["symbol"]
+                try:
+                    bars=f.result(); coverage[ticker]=[bars[0]["date"],bars[-1]["date"],len(bars)]
+                    for name,rows in models.items():
+                        rows.extend(dict(t,ticker=ticker) for t in price_replay(bars,name))
+                except Exception as e: job["errors"].append(ticker+": "+str(e)[:150])
+                job["done"]+=1
+        if not coverage: raise ValueError("Ingen kursdata")
+        report={}
+        for name,rows in models.items():
+            bands={}
+            for lo,hi in [(0,25),(25,50),(50,100),(100,150),(150,250),(250,float("inf"))]:
+                bands[str(lo)+"–"+str(hi)]=price_summary([t for t in rows if lo<=t["fill"]<hi])
+            report[name]=dict(summary=price_summary(rows),bands=bands,trades=rows)
+        payload=dict(models=report,coverage=coverage,errors=job["errors"],note=note,assumptions="Current Stockholm/First North universe, 5y daily, signal close 10–250 SEK, next day only limit red open, actual fill sets quantity and risk, one active trade per ticker/model, stop first on ambiguous bars, no costs or portfolio cap, realized daily drawdown, no tick rounding; survivorship bias possible.")
+        Path(job["file"]).write_text(json.dumps(payload),encoding="utf-8")
+        job.update(status="complete",results={k:dict(summary=v["summary"],bands=v["bands"]) for k,v in report.items()},covered=len(coverage))
+    except Exception as e: job.update(status="error",error=str(e))
+
+@app.post("/api/price2r")
+def price_start():
+    import tempfile
+    with PRICE_LOCK:
+        for key,j in PRICE_JOBS.items():
+            if j["status"]=="running": return {"id":key}
+        key=uuid.uuid4().hex
+        job=PRICE_JOBS[key]=dict(status="running",total=0,done=0,errors=[],file=str(Path(tempfile.mkdtemp())/"aktiepris-2r.json"))
+        threading.Thread(target=price_worker,args=(job,),daemon=True).start()
+        return {"id":key}
+
+@app.get("/api/price2r/current")
+def price_current(): return {"id":next(reversed(PRICE_JOBS),None)}
+
+@app.get("/api/price2r/{key}")
+def price_status(key:str):
+    from fastapi import HTTPException
+    if key not in PRICE_JOBS: raise HTTPException(404,"Backtest saknas")
+    return {k:v for k,v in PRICE_JOBS[key].items() if k!="file"}
+
+@app.get("/api/price2r/{key}/download")
+def price_download(key:str):
+    from fastapi import HTTPException
+    j=PRICE_JOBS.get(key)
+    if not j or j["status"]!="complete": raise HTTPException(404,"Resultat saknas")
+    return FileResponse(j["file"],media_type="application/json",filename="aktiepris-2r.json")
+
+@app.get("/price2r",response_class=HTMLResponse)
+def price_page(): return Path(__file__).with_name("price2r.html").read_text(encoding="utf-8")
