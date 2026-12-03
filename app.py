@@ -1546,11 +1546,11 @@ def price_replay(bars, model):
     trades=[]; active=None; pending=None
     for i,z in enumerate(bars):
         if pending:
-            e,body,signal=pending; pending=None
+            e,body,green_low,signal=pending; pending=None
             if z["low"]<=e:
                 fill=min(e,z["open"]); qty=math.floor(2500/fill)
                 if qty:
-                    risk=fill if model=="AKTIEPRIS 2R" else qty*(fill-body)
+                    risk=fill if model=="AKTIEPRIS 2R" else qty*(fill-(green_low if model=="GRÖN LOW 2R" else body))
                     if risk>0:
                         active=dict(signal=signal,buy=z["date"],fill=fill,qty=qty,capital=qty*fill,risk=risk,stop=fill-risk/qty,target=fill+2*risk/qty,limit=e,status="open")
         if active:
@@ -1566,7 +1566,7 @@ def price_replay(bars, model):
                 trades.append(t); active=None
         if not active and i>=2 and 10<=z["close"]<=250:
             for name,red,confirmation in unified_patterns(bars[i-2:i+1]):
-                if name=="klar_klick": pending=(red["open"],red["close"],z["date"])
+                if name=="klar_klick": pending=(red["open"],red["close"],bars[i-1]["low"],z["date"])
     if active:
         active["unrealized"]=round((bars[-1]["close"]-active["fill"])*active["qty"],6)
         trades.append(active)
@@ -1589,7 +1589,7 @@ def price_worker(job):
         items=list({x["symbol"]:x for x in items if x.get("exchange") in ("OMXSTO","FIRST_NORTH")}.values())
         job.update(total=len(items),note=note)
         if not items: raise ValueError("Ingen aktielista")
-        models={k:[] for k in ("AKTIEPRIS 2R","KLAR KLICK 2R")}; coverage={}
+        models={k:[] for k in ("AKTIEPRIS 2R","KLAR KLICK 2R","GRÖN LOW 2R")}; coverage={}
         with ThreadPoolExecutor(max_workers=4) as pool:
             fs={pool.submit(history,x,"SE","5y"):x for x in items}
             for f in as_completed(fs):
