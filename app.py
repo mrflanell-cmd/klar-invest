@@ -1716,14 +1716,21 @@ def inside_universe(job):
         result=universe("SE")
         INSIDE_UNIVERSE_CACHE=(time.monotonic(),result)
         return result
+def inside_aggregate(rows):
+    eq=peak=dd=0
+    for day,p in sorted(rows.get("daily",{}).items()):
+        eq+=p; peak=max(peak,eq); dd=max(dd,peak-eq)
+    n=rows.get("closed",0); w=rows.get("wins",0); loss=rows.get("loss",0)
+    return dict(closed=n,wins=w,losses=rows.get("losses",0),winPct=round(100*w/n,2) if n else None,net=round(eq,2),profitFactor=round(rows.get("gross",0)/loss,3) if loss else None,drawdown=round(dd,2),open=rows.get("open",0))
+
 def inside_worker(job, mode, minimum, maximum, risk):
     try:
         items,note=inside_universe(job)
         items=list({x["symbol"]:x for x in items}.values())
         job.update(total=len(items),note=note,phase="Hämtar kurshistorik och testar")
         if not items: raise ValueError("Ingen aktielista")
-        models={(v,f,r):[] for v in ("A","B","C") for f in ["Ingen SMA"]+[f"SMA {n} {side}" for n in (20,50,200) for side in ("över","under")] for r in range(2,11)}
-        with ThreadPoolExecutor(max_workers=4) as pool:
+        models={(v,f,r):{} for v in ("A","B","C") for f in ["Ingen SMA"]+[f"SMA {n} {side}" for n in (20,50,200) for side in ("över","under")] for r in range(2,11)}
+        with ThreadPoolExecutor(max_workers=2) as pool:
             fs={pool.submit(history,x,"SE","5y" if mode=="backtest" else "3mo"):x for x in items}
             for f in as_completed(fs):
                 x=fs[f]
@@ -1737,11 +1744,17 @@ def inside_worker(job, mode, minimum, maximum, risk):
                     else:
                         signals=inside_variants(bars)
                         for (v,f,rr),rows in models.items():
-                            if signals[v,f]: rows.extend(dict(t,ticker=x["symbol"]) for t in inside_replay(bars,rr,minimum,maximum,risk,signals[v,f]))
+                            if signals[v,f]:
+                                for t in inside_replay(bars,rr,minimum,maximum,risk,signals[v,f]):
+                                    if t["status"]=="open": rows["open"]=rows.get("open",0)+1; continue
+                                    p=t["pnl"]; rows["closed"]=rows.get("closed",0)+1
+                                    if p>0: rows["wins"]=rows.get("wins",0)+1; rows["gross"]=rows.get("gross",0)+p
+                                    if p<0: rows["losses"]=rows.get("losses",0)+1; rows["loss"]=rows.get("loss",0)-p
+                                    daily=rows.setdefault("daily",{}); daily[t["sell"]]=daily.get(t["sell"],0)+p
                 except Exception as exc: job["errors"].append(x["symbol"]+": "+str(exc)[:120])
                 job["done"]+=1
         if not job["covered"]: raise ValueError("Ingen kursdata")
-        if mode=="backtest": job["results"]=[dict(variant=v,filter=f,rr=r,**price_summary(rows)) for (v,f,r),rows in models.items()]
+        if mode=="backtest": job["results"]=[dict(variant=v,filter=f,rr=r,**inside_aggregate(rows)) for (v,f,r),rows in models.items()]
         job.update(status="complete",phase="Klart")
     except Exception as exc: job.update(status="error",error=str(exc))
 
