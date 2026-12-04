@@ -1703,11 +1703,24 @@ def inside_replay(bars, rr, minimum, maximum, risk, signals):
     return rows
 
 INSIDE_JOBS={}
+INSIDE_LOCK=threading.Lock()
+INSIDE_UNIVERSE_LOCK=threading.Lock()
+INSIDE_UNIVERSE_CACHE=None
+
+def inside_universe(job):
+    global INSIDE_UNIVERSE_CACHE
+    job["phase"]="Hämtar aktielista – externa datakällor kan ta flera minuter"
+    with INSIDE_UNIVERSE_LOCK:
+        if INSIDE_UNIVERSE_CACHE and time.monotonic()-INSIDE_UNIVERSE_CACHE[0]<900:
+            return INSIDE_UNIVERSE_CACHE[1]
+        result=universe("SE")
+        INSIDE_UNIVERSE_CACHE=(time.monotonic(),result)
+        return result
 def inside_worker(job, mode, minimum, maximum, risk):
     try:
-        items,note=universe("SE")
+        items,note=inside_universe(job)
         items=list({x["symbol"]:x for x in items}.values())
-        job.update(total=len(items),note=note)
+        job.update(total=len(items),note=note,phase="Hämtar kurshistorik och testar")
         if not items: raise ValueError("Ingen aktielista")
         models={(v,f,r):[] for v in ("A","B","C") for f in ["Ingen SMA"]+[f"SMA {n} {side}" for n in (20,50,200) for side in ("över","under")] for r in range(2,11)}
         with ThreadPoolExecutor(max_workers=4) as pool:
@@ -1729,15 +1742,18 @@ def inside_worker(job, mode, minimum, maximum, risk):
                 job["done"]+=1
         if not job["covered"]: raise ValueError("Ingen kursdata")
         if mode=="backtest": job["results"]=[dict(variant=v,filter=f,rr=r,**price_summary(rows)) for (v,f,r),rows in models.items()]
-        job["status"]="complete"
+        job.update(status="complete",phase="Klart")
     except Exception as exc: job.update(status="error",error=str(exc))
 
 @app.post("/api/klar-inside")
 def inside_start(mode:str="scan",minimum:float=5,maximum:float=1000000,risk:float=150):
     from fastapi import HTTPException
     if mode not in ("scan","backtest") or not 0<minimum<=maximum or not 0<risk<=100000: raise HTTPException(400,"Ogiltiga inställningar")
-    key=uuid.uuid4().hex
-    job=INSIDE_JOBS[key]=dict(status="running",total=0,done=0,covered=0,errors=[],signals=[],results=[])
+    with INSIDE_LOCK:
+        for key,j in INSIDE_JOBS.items():
+            if j["status"]=="running" and j.get("settings")==[mode,minimum,maximum,risk]: return {"id":key}
+        key=uuid.uuid4().hex
+        job=INSIDE_JOBS[key]=dict(status="running",phase="Startar",settings=[mode,minimum,maximum,risk],total=0,done=0,covered=0,errors=[],signals=[],results=[])
     threading.Thread(target=inside_worker,args=(job,mode,minimum,maximum,risk),daemon=True).start()
     return {"id":key}
 
