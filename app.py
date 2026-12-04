@@ -250,7 +250,21 @@ def universe(market):
             if full else "BEGRÄNSAD TÄCKNING (OMXSTO/NGM): " + (error_text or "Aktielistan är ofullständig."))
     return list({item["symbol"]:item for item in items}.values()), note + " First North-tillägg: " + str(len(first_north)) + " instrument. " + error_text
 
+from functools import lru_cache
+
 def history(item,market,period=None):
+    period=period or ("1y" if item.get("nova") or item.get("legend") else "3mo")
+    zone=ZoneInfo("Europe/Stockholm" if market=="SE" else "America/New_York")
+    now=dt.datetime.now(zone)
+    # Refresh at the same daily-bar cutoff used by the original loader.
+    cutoff=dt.time(18,15) if market=="SE" else dt.time(16,15)
+    session=(str(now.date()),now.time()>=cutoff)
+    return _history_cached(item["symbol"],market,period,session)
+
+@lru_cache(maxsize=1800)
+def _history_cached(symbol,market,period,session):
+    item={"symbol":symbol}
+
     url="https://query1.finance.yahoo.com/v8/finance/chart/"+requests.utils.quote(item["symbol"],safe="")
     r=requests.get(url,params={"range":period or ("1y" if item.get("nova") or item.get("legend") else "3mo"),"interval":"1d"},headers={"User-Agent":"Mozilla/5.0"},timeout=12)
     r.raise_for_status()
@@ -1745,7 +1759,7 @@ def inside_worker(job, mode, minimum, maximum, risk):
         job.update(total=len(items),note=note,phase="Hämtar kurshistorik och testar")
         if not items: raise ValueError("Ingen aktielista")
         models={k:{} for k in lab_models()} if mode=="backtest" else {}
-        with ThreadPoolExecutor(max_workers=2) as pool:
+        with ThreadPoolExecutor(max_workers=8) as pool:
             fs={pool.submit(history,x,"SE","5y" if mode=="backtest" else "3mo"):x for x in items}
             for f in as_completed(fs):
                 x=fs[f]
@@ -1770,7 +1784,7 @@ def inside_worker(job, mode, minimum, maximum, risk):
                 job["done"]+=1
         if not job["covered"]: raise ValueError("Ingen kursdata")
         if mode=="backtest": job["results"]=[dict(variant=v,filter=f,rr=r,entry=e,stop=sl,reference=(v=="KLAR KLICK" and f=="Ingen SMA" and r==2 and e=="Open1" and sl=="Close1"),**inside_aggregate(rows)) for (v,f,r,e,sl),rows in models.items()]
-        job.update(status="complete",phase="Klart")
+        job.update(status="complete",phase="Klart",completed_at=time.time())
     except Exception as exc: job.update(status="error",error=str(exc))
 
 @app.post("/api/klar-inside")
@@ -1779,7 +1793,9 @@ def inside_start(mode:str="scan",minimum:float=5,maximum:float=1000000,risk:floa
     if mode not in ("scan","backtest") or not 0<minimum<=maximum or not 0<risk<=100000: raise HTTPException(400,"Ogiltiga inställningar")
     with INSIDE_LOCK:
         for key,j in INSIDE_JOBS.items():
-            if j["status"]=="running" and j.get("settings")==[mode,minimum,maximum,risk]: return {"id":key}
+            if j.get("settings")==[mode,minimum,maximum,risk]:
+                if j["status"]=="running": return {"id":key}
+                if j["status"]=="complete" and not j["errors"] and time.time()-j.get("completed_at",0)<300: return {"id":key}
         key=uuid.uuid4().hex
         job=INSIDE_JOBS[key]=dict(status="running",phase="Startar",settings=[mode,minimum,maximum,risk],total=0,done=0,covered=0,errors=[],signals=[],results=[])
     threading.Thread(target=inside_worker,args=(job,mode,minimum,maximum,risk),daemon=True).start()
