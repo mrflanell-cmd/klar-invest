@@ -1653,7 +1653,29 @@ def inside_signal(bars):
         and c["high"]<b["high"]):
         return a["open"],a["low"]
 
-def inside_replay(bars, rr, minimum, maximum, risk):
+def inside_variants(bars):
+    filters=["Ingen SMA"]+[f"SMA {n} {side}" for n in (20,50,200) for side in ("över","under")]
+    signals={(v,f):{} for v in ("A","B","C") for f in filters}
+    sums=[0.0]
+    for z in bars: sums.append(sums[-1]+z["close"])
+    for i in range(2,len(bars)):
+        sig=inside_signal(bars[i-2:i+1])
+        if not sig: continue
+        a,b,c=bars[i-2:i+1]
+        variants=["A"]
+        if c["close"]>a["open"]: variants.append("B")
+        if c["close"]>a["high"]: variants.append("C")
+        fs=["Ingen SMA"]
+        for n in (20,50,200):
+            if i+1>=n:
+                sma=(sums[i+1]-sums[i+1-n])/n
+                if c["close"]>sma: fs.append(f"SMA {n} över")
+                elif c["close"]<sma: fs.append(f"SMA {n} under")
+        for v in variants:
+            for f in fs: signals[v,f][i]=sig
+    return signals
+
+def inside_replay(bars, rr, minimum, maximum, risk, signals):
     import math
     rows=[]; active=None; pending=None
     for i,z in enumerate(bars):
@@ -1675,7 +1697,7 @@ def inside_replay(bars, rr, minimum, maximum, risk):
                 t.update(sell=z["date"],exit=price,status=status,pnl=(price-t["fill"])*t["qty"])
                 rows.append(t); active=None
         if not active and i>=2 and minimum<=z["close"]<=maximum:
-            s=inside_signal(bars[i-2:i+1])
+            s=signals.get(i)
             if s: pending=(*s,z["date"])
     if active: rows.append(active)
     return rows
@@ -1687,7 +1709,7 @@ def inside_worker(job, mode, minimum, maximum, risk):
         items=list({x["symbol"]:x for x in items}.values())
         job.update(total=len(items),note=note)
         if not items: raise ValueError("Ingen aktielista")
-        models={r:[] for r in range(2,11)}
+        models={(v,f,r):[] for v in ("A","B","C") for f in ["Ingen SMA"]+[f"SMA {n} {side}" for n in (20,50,200) for side in ("över","under")] for r in range(2,11)}
         with ThreadPoolExecutor(max_workers=4) as pool:
             fs={pool.submit(history,x,"SE","5y" if mode=="backtest" else "3mo"):x for x in items}
             for f in as_completed(fs):
@@ -1700,12 +1722,13 @@ def inside_worker(job, mode, minimum, maximum, risk):
                             e,sl=s
                             job["signals"].append(dict(ticker=x["ticker"],date=bars[-1]["date"],entry=round(e,4),stop=round(sl,4),target=round(e+2*(e-sl),4)))
                     else:
-                        for rr,rows in models.items():
-                            rows.extend(dict(t,ticker=x["symbol"]) for t in inside_replay(bars,rr,minimum,maximum,risk))
+                        signals=inside_variants(bars)
+                        for (v,f,rr),rows in models.items():
+                            if signals[v,f]: rows.extend(dict(t,ticker=x["symbol"]) for t in inside_replay(bars,rr,minimum,maximum,risk,signals[v,f]))
                 except Exception as exc: job["errors"].append(x["symbol"]+": "+str(exc)[:120])
                 job["done"]+=1
         if not job["covered"]: raise ValueError("Ingen kursdata")
-        if mode=="backtest": job["results"]=[dict(rr=r,**price_summary(rows)) for r,rows in models.items()]
+        if mode=="backtest": job["results"]=[dict(variant=v,filter=f,rr=r,**price_summary(rows)) for (v,f,r),rows in models.items()]
         job["status"]="complete"
     except Exception as exc: job.update(status="error",error=str(exc))
 
