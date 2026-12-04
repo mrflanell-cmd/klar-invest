@@ -16,7 +16,7 @@ app.include_router(community_router)
 def strategy_asset(image_name: str):
     """Serve published strategy illustrations."""
     from fastapi import HTTPException
-    allowed = {"three-candle-method.svg", "silent-pulse-method.svg", "bearish-engulfing-method.svg", "green-inside-bar-method.svg", "bullish-engulfing-method.svg"}
+    allowed = {"three-candle-method.svg", "silent-pulse-method.svg", "bearish-engulfing-method.svg", "green-inside-bar-method.svg", "bullish-engulfing-method.svg", "klar-inside-method.svg"}
     if image_name not in allowed:
         raise HTTPException(status_code=404, detail="Unknown asset")
     return FileResponse(Path(__file__).parent / "assets" / image_name,
@@ -1641,3 +1641,88 @@ def price_download(key:str):
 
 @app.get("/price2r",response_class=HTMLResponse)
 def price_page(): return Path(__file__).with_name("price2r.html").read_text(encoding="utf-8")
+
+
+# KLAR INSIDE: shared scanner and historical signal.
+def inside_signal(bars):
+    if len(bars)<3: return None
+    a,b,c=bars[-3:]
+    if (a["open"]>a["close"] and b["close"]>b["open"]
+        and a["close"]<=b["open"]<=a["open"] and b["close"]>a["high"]
+        and c["open"]>c["close"] and b["low"]<c["low"]
+        and c["high"]<b["high"]):
+        return a["open"],a["low"]
+
+def inside_replay(bars, rr, minimum, maximum, risk):
+    import math
+    rows=[]; active=None; pending=None
+    for i,z in enumerate(bars):
+        if pending:
+            e,sl,signal=pending; pending=None
+            if z["low"]<=e:
+                fill=min(e,z["open"])
+                if fill>sl:
+                    qty=math.floor(risk/(fill-sl))
+                    if qty: active=dict(signal=signal,buy=z["date"],fill=fill,stop=sl,target=e+rr*(e-sl),qty=qty,status="open",limit=e)
+        if active:
+            t=active; first=t["buy"]==z["date"]; sl=t["stop"]; tp=t["target"]
+            price=None
+            if not first and z["open"]<=sl: price=z["open"]; status="SL"
+            elif not first and z["open"]>=tp: price=z["open"]; status="TP"
+            elif z["low"]<=sl: price=sl; status="SL"
+            elif z["high"]>=tp and (not first or z["open"]<=t["limit"]): price=tp; status="TP"
+            if price is not None:
+                t.update(sell=z["date"],exit=price,status=status,pnl=(price-t["fill"])*t["qty"])
+                rows.append(t); active=None
+        if not active and i>=2 and minimum<=z["close"]<=maximum:
+            s=inside_signal(bars[i-2:i+1])
+            if s: pending=(*s,z["date"])
+    if active: rows.append(active)
+    return rows
+
+INSIDE_JOBS={}
+def inside_worker(job, mode, minimum, maximum, risk):
+    try:
+        items,note=universe("SE")
+        items=list({x["symbol"]:x for x in items}.values())
+        job.update(total=len(items),note=note)
+        if not items: raise ValueError("Ingen aktielista")
+        models={r:[] for r in range(2,11)}
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            fs={pool.submit(history,x,"SE","5y" if mode=="backtest" else "3mo"):x for x in items}
+            for f in as_completed(fs):
+                x=fs[f]
+                try:
+                    bars=f.result(); job["covered"]+=1
+                    if mode=="scan":
+                        s=inside_signal(bars)
+                        if s and minimum<=bars[-1]["close"]<=maximum:
+                            e,sl=s
+                            job["signals"].append(dict(ticker=x["ticker"],date=bars[-1]["date"],entry=round(e,4),stop=round(sl,4),target=round(e+2*(e-sl),4)))
+                    else:
+                        for rr,rows in models.items():
+                            rows.extend(dict(t,ticker=x["symbol"]) for t in inside_replay(bars,rr,minimum,maximum,risk))
+                except Exception as exc: job["errors"].append(x["symbol"]+": "+str(exc)[:120])
+                job["done"]+=1
+        if not job["covered"]: raise ValueError("Ingen kursdata")
+        if mode=="backtest": job["results"]=[dict(rr=r,**price_summary(rows)) for r,rows in models.items()]
+        job["status"]="complete"
+    except Exception as exc: job.update(status="error",error=str(exc))
+
+@app.post("/api/klar-inside")
+def inside_start(mode:str="scan",minimum:float=5,maximum:float=1000000,risk:float=150):
+    from fastapi import HTTPException
+    if mode not in ("scan","backtest") or not 0<minimum<=maximum or not 0<risk<=100000: raise HTTPException(400,"Ogiltiga inställningar")
+    key=uuid.uuid4().hex
+    job=INSIDE_JOBS[key]=dict(status="running",total=0,done=0,covered=0,errors=[],signals=[],results=[])
+    threading.Thread(target=inside_worker,args=(job,mode,minimum,maximum,risk),daemon=True).start()
+    return {"id":key}
+
+@app.get("/api/klar-inside/{key}")
+def inside_status(key:str):
+    from fastapi import HTTPException
+    if key not in INSIDE_JOBS: raise HTTPException(404,"Jobb saknas")
+    return INSIDE_JOBS[key]
+
+@app.get("/klar-inside",response_class=HTMLResponse)
+def inside_page(): return Path(__file__).with_name("klar-inside.html").read_text(encoding="utf-8")
