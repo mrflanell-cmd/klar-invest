@@ -1653,18 +1653,29 @@ def inside_signal(bars):
         and c["high"]<b["high"]):
         return a["open"],a["low"]
 
+def lab_models():
+    filters=["Ingen SMA"]+[f"SMA {n} {side}" for n in (20,50,200) for side in ("över","under")]
+    return [(v,f,rr,e,sl) for v in ("KLAR KLICK","A röd","A grön","A alla","B röd","B grön","B alla","C röd","C grön","C alla") for f in filters for rr in range(2,11) for e in ("Open1","50%") for sl in ("Close1","Low1","Low2")]
+
 def inside_variants(bars):
     filters=["Ingen SMA"]+[f"SMA {n} {side}" for n in (20,50,200) for side in ("över","under")]
-    signals={(v,f):{} for v in ("A","B","C") for f in filters}
+    signals={(v,f):{} for v in ("KLAR KLICK","A röd","A grön","A alla","B röd","B grön","B alla","C röd","C grön","C alla") for f in filters}
     sums=[0.0]
     for z in bars: sums.append(sums[-1]+z["close"])
     for i in range(2,len(bars)):
-        sig=inside_signal(bars[i-2:i+1])
-        if not sig: continue
         a,b,c=bars[i-2:i+1]
-        variants=["A"]
-        if c["close"]>a["open"]: variants.append("B")
-        if c["close"]>a["high"]: variants.append("C")
+        variants=[]
+        if any(p[0]=="klar_klick" for p in unified_patterns(bars[i-2:i+1])):
+            variants.append("KLAR KLICK")
+        if (a["open"]>a["close"] and b["close"]>b["open"] and a["close"]<=b["open"]<=a["open"] and b["close"]>a["high"] and b["low"]<c["low"] and c["high"]<b["high"]):
+            color="röd" if c["open"]>c["close"] else "grön" if c["close"]>c["open"] else None
+            levels=["A"]
+            if c["close"]>a["open"]: levels.append("B")
+            if c["close"]>a["high"]: levels.append("C")
+            for v in levels:
+                variants.append(v+" alla")
+                if color: variants.append(v+" "+color)
+        if not variants: continue
         fs=["Ingen SMA"]
         for n in (20,50,200):
             if i+1>=n:
@@ -1672,10 +1683,10 @@ def inside_variants(bars):
                 if c["close"]>sma: fs.append(f"SMA {n} över")
                 elif c["close"]<sma: fs.append(f"SMA {n} under")
         for v in variants:
-            for f in fs: signals[v,f][i]=sig
+            for f in fs: signals[v,f][i]=(a["open"],a["close"],a["low"],b["low"])
     return signals
 
-def inside_replay(bars, rr, minimum, maximum, risk, signals):
+def inside_replay(bars, rr, minimum, maximum, risk, signals, entry_rule="Open1", stop_rule="Low1"):
     import math
     rows=[]; active=None; pending=None
     for i,z in enumerate(bars):
@@ -1685,7 +1696,7 @@ def inside_replay(bars, rr, minimum, maximum, risk, signals):
                 fill=min(e,z["open"])
                 if fill>sl:
                     qty=math.floor(risk/(fill-sl))
-                    if qty: active=dict(signal=signal,buy=z["date"],fill=fill,stop=sl,target=e+rr*(e-sl),qty=qty,status="open",limit=e)
+                    if qty: active=dict(signal=signal,buy=z["date"],fill=fill,stop=sl,target=fill+rr*(fill-sl),qty=qty,status="open",limit=e)
         if active:
             t=active; first=t["buy"]==z["date"]; sl=t["stop"]; tp=t["target"]
             price=None
@@ -1698,7 +1709,11 @@ def inside_replay(bars, rr, minimum, maximum, risk, signals):
                 rows.append(t); active=None
         if not active and i>=2 and minimum<=z["close"]<=maximum:
             s=signals.get(i)
-            if s: pending=(*s,z["date"])
+            if s:
+                o,c,l,l2=s
+                e=o if entry_rule=="Open1" else (o+c)/2
+                sl={"Close1":c,"Low1":l,"Low2":l2}[stop_rule]
+                if e>sl: pending=(e,sl,z["date"])
     if active: rows.append(active)
     return rows
 
@@ -1729,7 +1744,7 @@ def inside_worker(job, mode, minimum, maximum, risk):
         items=list({x["symbol"]:x for x in items}.values())
         job.update(total=len(items),note=note,phase="Hämtar kurshistorik och testar")
         if not items: raise ValueError("Ingen aktielista")
-        models={(v,f,r):{} for v in ("A","B","C") for f in ["Ingen SMA"]+[f"SMA {n} {side}" for n in (20,50,200) for side in ("över","under")] for r in range(2,11)}
+        models={k:{} for k in lab_models()} if mode=="backtest" else {}
         with ThreadPoolExecutor(max_workers=2) as pool:
             fs={pool.submit(history,x,"SE","5y" if mode=="backtest" else "3mo"):x for x in items}
             for f in as_completed(fs):
@@ -1743,9 +1758,9 @@ def inside_worker(job, mode, minimum, maximum, risk):
                             job["signals"].append(dict(ticker=x["ticker"],date=bars[-1]["date"],entry=round(e,4),stop=round(sl,4),target=round(e+2*(e-sl),4)))
                     else:
                         signals=inside_variants(bars)
-                        for (v,f,rr),rows in models.items():
+                        for (v,f,rr,e,sl),rows in models.items():
                             if signals[v,f]:
-                                for t in inside_replay(bars,rr,minimum,maximum,risk,signals[v,f]):
+                                for t in inside_replay(bars,rr,minimum,maximum,risk,signals[v,f],e,sl):
                                     if t["status"]=="open": rows["open"]=rows.get("open",0)+1; continue
                                     p=t["pnl"]; rows["closed"]=rows.get("closed",0)+1
                                     if p>0: rows["wins"]=rows.get("wins",0)+1; rows["gross"]=rows.get("gross",0)+p
@@ -1754,7 +1769,7 @@ def inside_worker(job, mode, minimum, maximum, risk):
                 except Exception as exc: job["errors"].append(x["symbol"]+": "+str(exc)[:120])
                 job["done"]+=1
         if not job["covered"]: raise ValueError("Ingen kursdata")
-        if mode=="backtest": job["results"]=[dict(variant=v,filter=f,rr=r,**inside_aggregate(rows)) for (v,f,r),rows in models.items()]
+        if mode=="backtest": job["results"]=[dict(variant=v,filter=f,rr=r,entry=e,stop=sl,reference=(v=="KLAR KLICK" and f=="Ingen SMA" and r==2 and e=="Open1" and sl=="Close1"),**inside_aggregate(rows)) for (v,f,r,e,sl),rows in models.items()]
         job.update(status="complete",phase="Klart")
     except Exception as exc: job.update(status="error",error=str(exc))
 
