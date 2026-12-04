@@ -261,7 +261,7 @@ def history(item,market,period=None):
     session=(str(now.date()),now.time()>=cutoff)
     return _history_cached(item["symbol"],market,period,session)
 
-@lru_cache(maxsize=1800)
+@lru_cache(maxsize=96)
 def _history_cached(symbol,market,period,session):
     item={"symbol":symbol}
 
@@ -1747,7 +1747,7 @@ def inside_universe(job):
         return result
 def inside_aggregate(rows):
     eq=peak=dd=0
-    for day,p in sorted(rows.get("daily",{}).items()):
+    for p in rows.get("daily",()):
         eq+=p; peak=max(peak,eq); dd=max(dd,peak-eq)
     n=rows.get("closed",0); w=rows.get("wins",0); loss=rows.get("loss",0)
     return dict(closed=n,wins=w,losses=rows.get("losses",0),winPct=round(100*w/n,2) if n else None,net=round(eq,2),profitFactor=round(rows.get("gross",0)/loss,3) if loss else None,drawdown=round(dd,2),open=rows.get("open",0))
@@ -1759,10 +1759,20 @@ def inside_worker(job, mode, minimum, maximum, risk):
         job.update(total=len(items),note=note,phase="Hämtar kurshistorik och testar")
         if not items: raise ValueError("Ingen aktielista")
         models={k:{} for k in lab_models()} if mode=="backtest" else {}
-        with ThreadPoolExecutor(max_workers=8) as pool:
-            fs={pool.submit(history,x,"SE","5y" if mode=="backtest" else "3mo"):x for x in items}
-            for f in as_completed(fs):
-                x=fs[f]
+        from array import array
+        from concurrent.futures import wait, FIRST_COMPLETED
+        epoch=dt.date.today()-dt.timedelta(days=2200)
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            pending_items=iter(items)
+            fs={}
+            def submit_next():
+                x=next(pending_items,None)
+                if x is not None: fs[pool.submit(history,x,"SE","5y" if mode=="backtest" else "3mo")]=x
+            for _ in range(3): submit_next()
+            while fs:
+                f=next(iter(wait(fs,return_when=FIRST_COMPLETED).done))
+                x=fs.pop(f)
+                submit_next()
                 try:
                     bars=f.result(); job["covered"]+=1
                     if mode=="scan":
@@ -1779,7 +1789,11 @@ def inside_worker(job, mode, minimum, maximum, risk):
                                     p=t["pnl"]; rows["closed"]=rows.get("closed",0)+1
                                     if p>0: rows["wins"]=rows.get("wins",0)+1; rows["gross"]=rows.get("gross",0)+p
                                     if p<0: rows["losses"]=rows.get("losses",0)+1; rows["loss"]=rows.get("loss",0)-p
-                                    daily=rows.setdefault("daily",{}); daily[t["sell"]]=daily.get(t["sell"],0)+p
+                                    daily=rows.get("daily")
+                                    if daily is None: daily=rows["daily"]=array("d",[0])*2202
+                                    day=(dt.date.fromisoformat(t["sell"])-epoch).days
+                                    if not 0<=day<len(daily): raise ValueError("Datum utanför historikintervallet")
+                                    daily[day]+=p
                 except Exception as exc: job["errors"].append(x["symbol"]+": "+str(exc)[:120])
                 job["done"]+=1
         if not job["covered"]: raise ValueError("Ingen kursdata")
@@ -1792,7 +1806,10 @@ def inside_start(mode:str="scan",minimum:float=5,maximum:float=1000000,risk:floa
     from fastapi import HTTPException
     if mode not in ("scan","backtest") or not 0<minimum<=maximum or not 0<risk<=100000: raise HTTPException(400,"Ogiltiga inställningar")
     with INSIDE_LOCK:
+        for key,j in list(INSIDE_JOBS.items()):
+            if j["status"]!="running" and time.time()-j.get("completed_at",0)>3600: INSIDE_JOBS.pop(key,None)
         for key,j in INSIDE_JOBS.items():
+            if j["status"]=="running" and j.get("settings")!=[mode,minimum,maximum,risk]: raise HTTPException(409,"Ett annat KLAR INSIDE-jobb körs redan")
             if j.get("settings")==[mode,minimum,maximum,risk]:
                 if j["status"]=="running": return {"id":key}
                 if j["status"]=="complete" and not j["errors"] and time.time()-j.get("completed_at",0)<300: return {"id":key}
