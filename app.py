@@ -261,7 +261,7 @@ def history(item,market,period=None):
     session=(str(now.date()),now.time()>=cutoff)
     return _history_cached(item["symbol"],market,period,session)
 
-@lru_cache(maxsize=96)
+@lru_cache(maxsize=4096)
 def _history_cached(symbol,market,period,session):
     item={"symbol":symbol}
 
@@ -951,6 +951,22 @@ def unified_patterns(bars):
     return out
 
 
+def combined_confirmation(bars):
+    if len(bars) < 3:
+        return None
+    red, green, third = bars[-3:]
+    if not (red["open"] > red["close"] and green["close"] > green["open"]):
+        return None
+    if (green["open"] < red["close"] < green["close"] <= red["open"]
+            and third["close"] > third["open"] and third["close"] > red["open"]):
+        return red, "BEKRÄFTAD – KLICK"
+    if (red["close"] <= green["open"] <= red["open"]
+            and green["close"] > red["high"]
+            and third["high"] < green["high"] and third["low"] > green["low"]):
+        return red, "BEKRÄFTAD – INSIDE"
+    return None
+
+
 def red_green_pair(red, green):
     """Strict red-to-green reclaim, shared by weekly and daily checks."""
     return (red["close"] < red["open"]
@@ -1024,13 +1040,13 @@ def run_unified_scan(job_id, options):
         job["warnings"].append("Senaste tillgängliga stängda dagsljus används; kontrollera signaldatum om kursdata är fördröjd.")
         def check(item):
             try:
-                bars = history(item, "SE")
-                if not bars:
+                bars = history(item, "SE", "1mo")
+                if not bars or len(bars) < 2:
                     return item,None,"Inga stängda dagsljus"
                 return item,bars,None
             except Exception as exc:
                 return item,None,str(exc)[:100]
-        with ThreadPoolExecutor(max_workers=5) as pool:
+        with ThreadPoolExecutor(max_workers=8) as pool:
             for future in as_completed([pool.submit(check,item) for item in selected]):
                 while job.get("state") == "paused":
                     time.sleep(0.25)
@@ -1055,17 +1071,21 @@ def run_unified_scan(job_id, options):
                 if not options.min_price <= last["close"] <= options.max_price:
                     continue
                 job["in_range"] += 1
-                for method, red, signal in unified_patterns(bars):
-                    entry, stop = red["open"], red["close"]
+                combined = combined_confirmation(bars)
+                patterns = unified_patterns(bars)
+                if combined:
+                    patterns.append(("combined", combined[0], last))
+                for method, red, signal in patterns:
+                    entry, stop = red["open"], red["low"] if method == "combined" else red["close"]
                     if entry <= stop:
                         continue
-                    confirmed = method == "klar_klick"
+                    confirmed = method in ("klar_klick", "combined")
                     job["results"].append({
                         "ticker":item["ticker"],"name":item["name"],
                         "symbol":item["symbol"],"exchange":item.get("exchange"),
                         "date":last["date"],"pattern":method,
                         "confirmed":confirmed,
-                        "status":"BEKRÄFTAD" if confirmed else "TVÅ LJUS – INVÄNTAR BEKRÄFTELSE",
+                        "status":combined[1] if method == "combined" else "BEKRÄFTAD" if confirmed else "TVÅ LJUS – INVÄNTAR BEKRÄFTELSE",
                         "entry":round(entry,4),"stop":round(stop,4),
                         "target_2r":round(entry+2*(entry-stop),4),
                         "close":round(last["close"],4)
