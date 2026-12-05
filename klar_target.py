@@ -1,6 +1,6 @@
 
 from collections import defaultdict
-def target_study(bars, horizon=30, minimum=10, maximum=250):
+def target_study(bars, horizon=30, minimum=8, maximum=250):
     stats=defaultdict(lambda:[0,0,0,0,0.0,0])
     ema={}; closes=[]; red=[]; green=[]; signals=[]
     for i,c in enumerate(bars):
