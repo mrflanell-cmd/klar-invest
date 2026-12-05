@@ -1171,3 +1171,49 @@ def strat_page():
     return Path(__file__).with_name("the-strat.html").read_text(encoding="utf-8")
 
 
+
+from klar_target import target_study
+TARGET_JOBS={}
+def target_worker(job):
+    try:
+        items,note=universe("SE")
+        items=[x for x in items if x.get("exchange") in ("OMXSTO","FIRST_NORTH")]
+        job.update(total=len(items),note=note)
+        aggregate={}; signals=[]
+        def one(item):return target_study(history(item,"SE","5y"))
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            futures={pool.submit(one,x):x for x in items}
+            for f in as_completed(futures):
+                try:
+                    stats,rows=f.result()
+                    signals.extend(dict(x,symbol=futures[f]["symbol"]) for x in rows)
+                    for k,v in stats.items():
+                        a=aggregate.setdefault(k,[0]*6)
+                        for j in range(6):a[j]+=v[j]
+                except Exception as exc:job["errors"].append(futures[f]["symbol"]+": "+str(exc)[:100])
+                job["done"]+=1
+        rows=[]
+        for (name,split),v in aggregate.items():
+            if split:continue
+            w=aggregate.get((name,1),[0]*6)
+            rows.append(dict(rule=name,n=v[0],hit=v[1]/v[0],mean_r=v[4]/v[0],n_2r=v[2],hit_2r=v[3]/v[2] if v[2] else None,validation_n=w[0],validation_hit=w[1]/w[0] if w[0] else None,validation_n_2r=w[2],validation_hit_2r=w[3]/w[2] if w[2] else None))
+        rows.sort(key=lambda x:(x["n_2r"]>=30,x["hit_2r"] or 0),reverse=True)
+        job.update(status="complete",rows=rows,signals=signals)
+    except Exception as exc:job.update(status="error",error=str(exc))
+@app.post("/api/klar-target")
+def target_start():
+    from fastapi import HTTPException
+    if any(j["status"]=="running" for j in TARGET_JOBS.values()):raise HTTPException(409,"Test pågår")
+    if len(TARGET_JOBS)>=3:TARGET_JOBS.pop(next(iter(TARGET_JOBS)))
+    key=uuid.uuid4().hex
+    job=TARGET_JOBS[key]=dict(status="running",total=0,done=0,errors=[],rows=[],signals=[])
+    threading.Thread(target=target_worker,args=(job,),daemon=True).start()
+    return {"id":key}
+@app.get("/api/klar-target/{key}")
+def target_result(key:str):
+    from fastapi import HTTPException
+    if key not in TARGET_JOBS:raise HTTPException(404,"Test saknas")
+    return TARGET_JOBS[key]
+@app.get("/klar-target",response_class=HTMLResponse)
+def target_page():
+    return Path(__file__).with_name("klar-target.html").read_text(encoding="utf-8")
