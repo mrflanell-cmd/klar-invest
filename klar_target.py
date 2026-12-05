@@ -1,6 +1,6 @@
 
 from collections import defaultdict
-def target_study(bars, horizon=30):
+def target_study(bars, horizon=30, minimum=10, maximum=250):
     stats=defaultdict(lambda:[0,0,0,0,0.0,0])
     ema={}; closes=[]; red=[]; green=[]; signals=[]
     for i,c in enumerate(bars):
@@ -12,7 +12,7 @@ def target_study(bars, horizon=30):
         a,b=bars[i-2:i]
         if not (a["close"]<a["open"] and b["open"]<a["close"]<b["close"]<=a["open"] and c["close"]>c["open"] and c["close"]>max(a["open"],b["close"])):continue
         e,s=a["open"],a["close"]; risk=e-s
-        if not 10<=e<=250:continue
+        if not minimum<=e<=maximum:continue
         future=bars[i+1:i+1+horizon]
         fill=next((j for j,x in enumerate(future) if x["low"]<=e),None)
         before=future if fill is None else future[:fill]
