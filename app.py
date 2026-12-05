@@ -1198,7 +1198,7 @@ def target_worker(job):
         aggregate={}; signals=[]
         def one(pair):
             market,item=pair
-            return target_study(history(item,market,"5y"),minimum=10 if market=="SE" else 5,maximum=250 if market=="SE" else 20)
+            return target_study(history(item,market,"5y"),minimum=8 if market=="SE" else 5,maximum=250 if market=="SE" else 20)
         with ThreadPoolExecutor(max_workers=4) as pool:
             futures={pool.submit(one,x):x for x in items}
             for f in as_completed(futures):
