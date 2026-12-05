@@ -1207,8 +1207,8 @@ def target_worker(job):
                     stats,rows=f.result()
                     signals.extend(dict(x,symbol=item["symbol"],market=market) for x in rows)
                     for k,v in stats.items():
-                        a=aggregate.setdefault((market,*k),[0]*6)
-                        for j in range(6):a[j]+=v[j]
+                        a=aggregate.setdefault((market,*k),[0]*10)
+                        for j in range(10):a[j]+=v[j]
                 except Exception as exc:job["errors"].append(market+" "+item["symbol"]+": "+str(exc)[:100])
                 job["done"]+=1
         rows=[]
@@ -1216,11 +1216,11 @@ def target_worker(job):
         for name in names:
             row=dict(rule=name)
             for market in ("SE","US"):
-                v=aggregate.get((market,name,0),[0]*6)
-                w=aggregate.get((market,name,1),[0]*6)
-                row[market]=dict(n=v[0],hit=v[1]/v[0] if v[0] else None,mean_r=v[4]/v[0] if v[0] else None,n_2r=v[2],hit_2r=v[3]/v[2] if v[2] else None,validation_n_2r=w[2],validation_hit_2r=w[3]/w[2] if w[2] else None)
+                v=aggregate.get((market,name,0),[0]*10)
+                w=aggregate.get((market,name,1),[0]*10)
+                row[market]=dict(n=v[0],hit=v[1]/v[0] if v[0] else None,mean_r=v[4]/v[0] if v[0] else None,n_2r=v[2],hit_2r=v[3]/v[2] if v[2] else None,expectancy=v[6]/v[0] if v[0] else None,validation_expectancy=w[6]/w[0] if w[0] else None,close_hit=v[7]/v[0] if v[0] else None,validation_n=w[0],validation_hit=w[1]/w[0] if w[0] else None,timeout=v[8],mean_days=v[9]/v[1] if v[1] else None,validation_n_2r=w[2],validation_hit_2r=w[3]/w[2] if w[2] else None)
             rows.append(row)
-        rows.sort(key=lambda x:(min(x["SE"]["n_2r"],x["US"]["n_2r"])>=30,min(x["SE"]["hit_2r"] or 0,x["US"]["hit_2r"] or 0)),reverse=True)
+        rows.sort(key=lambda x:(min(x["SE"]["n"],x["US"]["n"])>=30,min(x["SE"]["expectancy"] if x["SE"]["expectancy"] is not None else -999,x["US"]["expectancy"] if x["US"]["expectancy"] is not None else -999)),reverse=True)
         job.update(status="complete",rows=rows,signals=signals)
     except Exception as exc:job.update(status="error",error=str(exc))
 @app.post("/api/klar-target")
