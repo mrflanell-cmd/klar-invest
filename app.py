@@ -1176,28 +1176,51 @@ from klar_target import target_study
 TARGET_JOBS={}
 def target_worker(job):
     try:
-        items,note=universe("SE")
-        items=[x for x in items if x.get("exchange") in ("OMXSTO","FIRST_NORTH")]
-        job.update(total=len(items),note=note)
+        items=[]; notes=[]
+        for market in ("SE","US"):
+            try:
+                batch,note=universe(market)
+                if market=="SE":batch=[x for x in batch if x.get("exchange") in ("OMXSTO","FIRST_NORTH")]
+                else:
+                    try:
+                        response=requests.get("https://www.nasdaqtrader.com/dynamic/SymDir/otherlisted.txt",timeout=25)
+                        response.raise_for_status()
+                        for line in response.text.splitlines()[1:]:
+                            parts=line.split("|")
+                            if len(parts)>=7 and parts[2] in ("N","A") and parts[4]=="N" and parts[6]=="N" and re.fullmatch(r"[A-Z]{1,5}",parts[0]):
+                                batch.append(dict(symbol=parts[0],ticker=parts[0],name=parts[1]))
+                        note+=" NYSE/NYSE American tillagda från otherlisted."
+                    except Exception as exc:note+=" NYSE-tillägg misslyckades: "+str(exc)[:100]
+                items.extend((market,x) for x in {x["symbol"]:x for x in batch}.values())
+                notes.append(market+": "+note)
+            except Exception as exc:job["errors"].append(market+": "+str(exc)[:150])
+        job.update(total=len(items),note=" | ".join(notes))
         aggregate={}; signals=[]
-        def one(item):return target_study(history(item,"SE","5y"))
-        with ThreadPoolExecutor(max_workers=3) as pool:
+        def one(pair):
+            market,item=pair
+            return target_study(history(item,market,"5y"),minimum=10 if market=="SE" else 5,maximum=250 if market=="SE" else 20)
+        with ThreadPoolExecutor(max_workers=4) as pool:
             futures={pool.submit(one,x):x for x in items}
             for f in as_completed(futures):
+                market,item=futures[f]
                 try:
                     stats,rows=f.result()
-                    signals.extend(dict(x,symbol=futures[f]["symbol"]) for x in rows)
+                    signals.extend(dict(x,symbol=item["symbol"],market=market) for x in rows)
                     for k,v in stats.items():
-                        a=aggregate.setdefault(k,[0]*6)
+                        a=aggregate.setdefault((market,*k),[0]*6)
                         for j in range(6):a[j]+=v[j]
-                except Exception as exc:job["errors"].append(futures[f]["symbol"]+": "+str(exc)[:100])
+                except Exception as exc:job["errors"].append(market+" "+item["symbol"]+": "+str(exc)[:100])
                 job["done"]+=1
         rows=[]
-        for (name,split),v in aggregate.items():
-            if split:continue
-            w=aggregate.get((name,1),[0]*6)
-            rows.append(dict(rule=name,n=v[0],hit=v[1]/v[0],mean_r=v[4]/v[0],n_2r=v[2],hit_2r=v[3]/v[2] if v[2] else None,validation_n=w[0],validation_hit=w[1]/w[0] if w[0] else None,validation_n_2r=w[2],validation_hit_2r=w[3]/w[2] if w[2] else None))
-        rows.sort(key=lambda x:(x["n_2r"]>=30,x["hit_2r"] or 0),reverse=True)
+        names={name for market,name,split in aggregate}
+        for name in names:
+            row=dict(rule=name)
+            for market in ("SE","US"):
+                v=aggregate.get((market,name,0),[0]*6)
+                w=aggregate.get((market,name,1),[0]*6)
+                row[market]=dict(n=v[0],hit=v[1]/v[0] if v[0] else None,mean_r=v[4]/v[0] if v[0] else None,n_2r=v[2],hit_2r=v[3]/v[2] if v[2] else None,validation_n_2r=w[2],validation_hit_2r=w[3]/w[2] if w[2] else None)
+            rows.append(row)
+        rows.sort(key=lambda x:(min(x["SE"]["n_2r"],x["US"]["n_2r"])>=30,min(x["SE"]["hit_2r"] or 0,x["US"]["hit_2r"] or 0)),reverse=True)
         job.update(status="complete",rows=rows,signals=signals)
     except Exception as exc:job.update(status="error",error=str(exc))
 @app.post("/api/klar-target")
