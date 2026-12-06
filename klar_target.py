@@ -59,7 +59,17 @@ def target_study(bars, horizon=30, minimum=8, maximum=250):
                     candidates[f"RSI {n} {bucket}–{bucket+10} → {multiple}R"]=e+multiple*risk
         split=int(i>=len(bars)*.7)
         for name,t in candidates.items():
-            if t<=e:continue
+            if t<e:
+                name="NEDÅT | "+name
+                v=stats[(name,split)]
+                # Measure downside even after the original stop, separately from executable TP.
+                hit=any(x["low"]<=t for x in post[1:])
+                v[0]+=1; v[1]+=int(hit); v[4]+=(t-e)/risk
+                v[7]+=int(any(x["close"]<=t for x in post[1:]))
+                v[8]+=int(stopped)
+                v[5]+=int(maxhigh>=e+2*risk)
+                continue
+            if t==e:continue
             v=stats[(name,split)]; v[0]+=1; hit=maxhigh>=t; v[1]+=hit; v[2]+=int(t>=e+2*risk); v[3]+=int(hit and t>=e+2*risk); v[4]+=(t-e)/risk; v[5]+=int(hit and t>=e+2*risk)
             v[6]+=(t-e)/risk if hit else (-1 if stopped else (post[-1]['close']-e)/risk)
             v[7]+=int(max([e]+safeclose)>=t)
