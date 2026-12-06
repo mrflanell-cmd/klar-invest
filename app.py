@@ -1413,7 +1413,8 @@ def tom_bt_worker(job):
         with ThreadPoolExecutor(max_workers=4) as pool:
             fut={pool.submit(tom_backtest_one,x):x for x in items}
             for f in as_completed(fut):
-                try:\n                    tr,sg,fi,uf=f.result(); alltr.extend(tr); total_signals+=sg; total_filled+=fi; total_unfilled+=uf
+                try:
+                    tr,sg,fi,uf=f.result(); alltr.extend(tr); total_signals+=sg; total_filled+=fi; total_unfilled+=uf
                 except Exception as exc: job["errors"].append(fut[f]["ticker"]+": "+str(exc)[:120])
                 job["done"]+=1
         rows=[]
