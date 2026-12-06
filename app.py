@@ -1362,46 +1362,58 @@ def tom_history_4h(item, period="730d"):
     return bars
 
 def tom_backtest_one(item):
-    bars=tom_history_4h(item); trades=[]
+    bars=tom_history_4h(item); trades=[]; signals=0; filled=0; unfilled=0
     for i in range(1,len(bars)-1):
         a,b=bars[i-1],bars[i]
         if not (b["low"]<a["low"] and b["close"]>a["high"]): continue
         entry=a["open"] if a["close"]<a["open"] else a["close"]
         stop=b["low"]; risk=entry-stop
         if risk<=0: continue
-        # Limit order becomes active only after confirmation candle has closed.
+        signals+=1
+        signal_day=dt.date.fromisoformat(b["date"][:10])
+        # User's real execution rule: confirmation must be finished first.
+        # The limit order is NOT active later on signal day; earliest fill is next trading day.
         fill=None
         for j in range(i+1,len(bars)):
-            x=bars[j]
-            if x["low"]<=entry<=x["high"] or x["open"]<=entry:
-                fill=j; break
-            if j-i>=10: break
-        if fill is None: continue
+            x=bars[j]; day=dt.date.fromisoformat(x["date"][:10])
+            if day<=signal_day: continue
+            trading_days=len({dt.date.fromisoformat(z["date"][:10]) for z in bars[i+1:j+1]
+                              if dt.date.fromisoformat(z["date"][:10])>signal_day})
+            if trading_days>5: break
+            # Buy-limit at entry: if market gaps below the limit, model fill at the better opening price.
+            if x["low"]<=entry:
+                fill=j; fill_price=min(entry,x["open"]); break
+        if fill is None:
+            unfilled+=1; continue
+        filled+=1
+        actual_risk=fill_price-stop
+        if actual_risk<=0: continue
         for rr in (1,1.5,2,2.5,3,4,5):
-            tp=entry+rr*risk; outcome=None; exit_i=None
-            mae=0; mfe=0
+            # TP/SL are based on the planned setup risk, matching the order plan.
+            tp=entry+rr*risk; outcome=None; exit_i=None; mae=0; mfe=0
             for j in range(fill,len(bars)):
-                x=bars[j]; mae=min(mae,(x["low"]-entry)/risk); mfe=max(mfe,(x["high"]-entry)/risk)
+                x=bars[j]; mae=min(mae,(x["low"]-fill_price)/actual_risk); mfe=max(mfe,(x["high"]-fill_price)/actual_risk)
                 hit_sl=x["low"]<=stop; hit_tp=x["high"]>=tp
                 if hit_sl and hit_tp:
-                    outcome="AMBIG"; exit_i=j; break # 4H OHLC cannot know intrabar order.
+                    outcome="AMBIG"; exit_i=j; break
                 if hit_sl: outcome="SL"; exit_i=j; break
                 if hit_tp: outcome="TP"; exit_i=j; break
                 if j-fill>=40: outcome="TIME"; exit_i=j; break
-            trades.append({"symbol":item["symbol"],"signal":b["date"],"entry":round(entry,4),
-              "stop":round(stop,4),"rr":rr,"outcome":outcome,"bars_to_exit":None if exit_i is None else exit_i-fill,
-              "mae_r":round(mae,3),"mfe_r":round(mfe,3),"risk_pct":round(100*risk/entry,2)})
-    return trades
+            trades.append({"symbol":item["symbol"],"signal":b["date"],"first_color":"red" if a["close"]<a["open"] else "green",
+              "entry":round(entry,4),"fill_price":round(fill_price,4),"stop":round(stop,4),"rr":rr,"outcome":outcome,
+              "bars_to_exit":None if exit_i is None else exit_i-fill,"mae_r":round(mae,3),"mfe_r":round(mfe,3),
+              "risk_pct":round(100*risk/entry,2)})
+    return trades,signals,filled,unfilled
 
 def tom_bt_worker(job):
     try:
         items,note=universe("SE"); items=[x for x in items if x.get("exchange") in ("OMXSTO","FIRST_NORTH")]
         job.update(total=len(items),note=note)
-        alltr=[]
+        alltr=[]; total_signals=total_filled=total_unfilled=0
         with ThreadPoolExecutor(max_workers=4) as pool:
             fut={pool.submit(tom_backtest_one,x):x for x in items}
             for f in as_completed(fut):
-                try: alltr.extend(f.result())
+                try:\n                    tr,sg,fi,uf=f.result(); alltr.extend(tr); total_signals+=sg; total_filled+=fi; total_unfilled+=uf
                 except Exception as exc: job["errors"].append(fut[f]["ticker"]+": "+str(exc)[:120])
                 job["done"]+=1
         rows=[]
@@ -1417,7 +1429,7 @@ def tom_bt_worker(job):
               "profit_factor":round(pf,3) if pf is not None else None,
               "avg_mfe_r":round(sum(x["mfe_r"] for x in t)/len(t),3) if t else None,
               "avg_mae_r":round(sum(x["mae_r"] for x in t)/len(t),3) if t else None})
-        job.update(status="complete",rows=rows,trades=alltr)
+        job.update(status="complete",rows=rows,trades=alltr,signals_count=total_signals,filled_count=total_filled,unfilled_count=total_unfilled,fill_rate=round(100*total_filled/total_signals,2) if total_signals else None)
     except Exception as exc: job.update(status="error",error=str(exc))
 
 @app.post("/api/tom-4h-backtest")
