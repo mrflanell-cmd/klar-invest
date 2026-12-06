@@ -1178,7 +1178,8 @@ TARGET_CHECKPOINT=Path('/tmp/klar-target-ljus-v3.json')
 def target_save(key,job):
     import json
     tmp=TARGET_CHECKPOINT.with_suffix('.tmp')
-    tmp.write_text(json.dumps({'id':key,'job':job},default=str),encoding='utf-8')
+    with tmp.open('w',encoding='utf-8') as out:
+        json.dump({'id':key,'job':job},out,default=str,separators=(',',':'))
     tmp.replace(TARGET_CHECKPOINT)
 
 def target_worker(job):
@@ -1196,10 +1197,10 @@ def target_worker(job):
         def one(pair):
             market,item=pair
             return target_study(history(item,market,"5y"),minimum=8 if market=="SE" else 5,maximum=250 if market=="SE" else 20)
-        with ThreadPoolExecutor(max_workers=4) as pool:
+        with ThreadPoolExecutor(max_workers=1) as pool:
             futures={pool.submit(one,x):x for x in items}
             for f in as_completed(futures):
-                market,item=futures[f]
+                market,item=futures.pop(f)
                 try:
                     stats,rows=f.result()
                     signals.extend(dict(x,symbol=item["symbol"],market=market) for x in rows)
@@ -1219,7 +1220,7 @@ def target_worker(job):
             stocks=[dict(symbol=s,SE=metrics(z.get((name,0),[0]*22)),validation=metrics(z.get((name,1),[0]*22))) for s,z in per_stock.items() if (name,0) in z or (name,1) in z]
             eligible=[s for s in stocks if s["SE"]["n"]>=10 and s["validation"]["n"]>=5]
             better=sum(s["SE"]["improvement_r"]>0 and s["validation"]["improvement_r"]>0 for s in eligible)
-            rows.append(dict(rule=name,SE=metrics(v),validation=metrics(w),stocks=stocks,eligible_stocks=len(eligible),better_stocks=better))
+            rows.append(dict(rule=name,SE=metrics(v),validation=metrics(w),stocks=[[s["symbol"],s["SE"]["n"],round(s["SE"]["improvement_r"],3),round(s["validation"]["improvement_r"],3),s["SE"]["hit"],s["SE"]["first"],s["validation"]["n"]] for s in stocks],eligible_stocks=len(eligible),better_stocks=better))
         rows.sort(key=lambda x:(x["SE"]["n"]>=30,x["better_stocks"],x["SE"]["improvement_r"]),reverse=True)
         job.update(status="complete",rows=rows,signals=signals)
         target_save(next(k for k,v in TARGET_JOBS.items() if v is job),job)
@@ -1242,7 +1243,11 @@ def target_result(key:str):
         saved=json.loads(TARGET_CHECKPOINT.read_text(encoding="utf-8"))
         if saved["id"]==key:TARGET_JOBS[key]=saved["job"]
     if key not in TARGET_JOBS:raise HTTPException(404,"Test saknas")
-    return TARGET_JOBS[key]
+    from fastapi.responses import FileResponse
+    job=TARGET_JOBS[key]
+    if job["status"]=="complete" and TARGET_CHECKPOINT.exists():
+        return FileResponse(TARGET_CHECKPOINT,media_type="application/json")
+    return job
 @app.get("/klar-target",response_class=HTMLResponse)
 def target_page():
     return Path(__file__).with_name("klar-target.html").read_text(encoding="utf-8")
