@@ -10,11 +10,15 @@ from statistics import median
 from zoneinfo import ZoneInfo
 import requests
 from fastapi import HTTPException
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import HTMLResponse, StreamingResponse
+from pathlib import Path
+import tempfile
 
 TZ=ZoneInfo("Europe/Stockholm")
 RR=(1,1.5,2,2.5,3,4,5)
 JOBS={}
+STORE=Path(tempfile.gettempdir())/'tom_research_v2'
+STORE.mkdir(exist_ok=True)
 LOCK=threading.Lock()
 
 def colour(o,c):
@@ -185,7 +189,11 @@ def worker(job,universe):
         with ThreadPoolExecutor(max_workers=3) as pool:
             futures={pool.submit(study,x):x for x in items}
             for f in as_completed(futures):
-                try:job["records"].extend(f.result())
+                try:
+                    records=f.result()
+                    with open(job["path"],"a",encoding="utf-8") as out:
+                        for row in records:out.write(json.dumps(row,separators=(",",":"))+"\n")
+                    job["signals"]+=len(records)
                 except Exception as e:job["errors"].append(futures[f]["symbol"]+": "+str(e)[:180])
                 job["done"]+=1
                 del futures[f]
@@ -200,8 +208,10 @@ def install(app,universe):
         with LOCK:
             for k,v in JOBS.items():
                 if v["status"]=="running":return {"id":k}
+            for old in JOBS.values():Path(old["path"]).unlink(missing_ok=True)
             JOBS.clear()
-            k=uuid.uuid4().hex; job=JOBS[k]=dict(status="running",total=0,done=0,errors=[],records=[])
+            k=uuid.uuid4().hex; path=STORE/(k+".jsonl"); path.touch()
+            job=JOBS[k]=dict(status="running",total=0,done=0,errors=[],signals=0,path=str(path))
             threading.Thread(target=worker,args=(job,universe),daemon=True).start()
             return {"id":k}
     @app.get("/api/tom-4h-research/latest")
@@ -211,18 +221,24 @@ def install(app,universe):
     def status(key:str):
         j=JOBS.get(key)
         if j is None:raise HTTPException(404,"Jobb saknas eller servern har startat om")
-        return {**{k:v for k,v in j.items() if k not in ("records","errors")},"errors":len(j["errors"]),"signals":len(j["records"])}
+        return {**{k:v for k,v in j.items() if k not in ("path","errors")},"errors":len(j["errors"])}
     @app.get("/api/tom-4h-research/{key}/summary")
     def summary(key:str,group:str="colors",variant:str="body_next_2",history:bool=False):
         j=JOBS.get(key)
         if not j or j["status"]!="complete":raise HTTPException(409,"Backtestet är inte klart")
         if group not in GROUPS:raise HTTPException(400,"Okänt filter")
-        return summarize(j["records"],group,variant,history)
+        with open(j["path"],encoding="utf-8") as source:
+            return summarize((json.loads(line) for line in source),group,variant,history)
     @app.get("/api/tom-4h-research/{key}/download")
     def download(key:str):
         j=JOBS.get(key)
         if not j or j["status"]!="complete":raise HTTPException(409,"Backtestet är inte klart")
-        return Response(json.dumps(j,ensure_ascii=False,separators=(",",":")),media_type="application/json",headers={"Content-Disposition":"attachment; filename=tom-4h-research-v2.json"})
+        def stream():
+            yield json.dumps({k:v for k,v in j.items() if k!="path"},ensure_ascii=False)[:-1]+',"records":['
+            with open(j["path"],encoding="utf-8") as source:
+                for i,line in enumerate(source):yield ("," if i else "")+line.strip()
+            yield "]}"
+        return StreamingResponse(stream(),media_type="application/json",headers={"Content-Disposition":"attachment; filename=tom-4h-research-v2.json"})
 
 PAGE="""<!doctype html><html lang="sv"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TOMS 4H – Research V2</title><style>
 *{box-sizing:border-box}body{background:#080c10;color:#e8efed;font:15px system-ui;margin:0}main{max-width:1200px;margin:auto;padding:16px}section{background:#10171d;border:1px solid #29373f;border-radius:14px;padding:15px;margin:12px 0}button,select,a{background:#182229;color:inherit;border:1px solid #34444c;padding:10px;border-radius:8px}a{text-decoration:none}.g{color:#56d6a9}.r{color:#ff737d}progress{width:100%;accent-color:#56d6a9}table{border-collapse:collapse;width:100%;white-space:nowrap}td,th{padding:9px;border-bottom:1px solid #29373f;text-align:right}td:first-child,th:first-child{text-align:left}small,p{line-height:1.5}.scroll{overflow:auto}select{max-width:100%}label{display:inline-block;margin:5px}
