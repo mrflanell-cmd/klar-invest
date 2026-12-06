@@ -1174,7 +1174,7 @@ def strat_page():
 
 from klar_target import target_study
 TARGET_JOBS={}
-TARGET_CHECKPOINT=Path('/tmp/klar-target-ljus-v2.json')
+TARGET_CHECKPOINT=Path('/tmp/klar-target-ljus-v3.json')
 def target_save(key,job):
     import json
     tmp=TARGET_CHECKPOINT.with_suffix('.tmp')
@@ -1192,7 +1192,7 @@ def target_worker(job):
                 notes.append(market+": "+note)
             except Exception as exc:job["errors"].append(market+": "+str(exc)[:150])
         job.update(total=len(items),note=" | ".join(notes))
-        aggregate={}; signals=[]
+        aggregate={}; signals=[]; per_stock={}
         def one(pair):
             market,item=pair
             return target_study(history(item,market,"5y"),minimum=8 if market=="SE" else 5,maximum=250 if market=="SE" else 20)
@@ -1203,20 +1203,24 @@ def target_worker(job):
                 try:
                     stats,rows=f.result()
                     signals.extend(dict(x,symbol=item["symbol"],market=market) for x in rows)
+                    per_stock[item['symbol']]=stats
                     for k,v in stats.items():
-                        a=aggregate.setdefault((market,*k),[0]*10)
-                        for j in range(10):a[j]+=v[j]
+                        a=aggregate.setdefault((market,*k),[0]*22)
+                        for j in range(22):a[j]+=v[j]
                 except Exception as exc:job["errors"].append(market+" "+item["symbol"]+": "+str(exc)[:100])
                 job["done"]+=1
         rows=[]
         for name in {name for market,name,split in aggregate}:
-            v=aggregate.get(("SE",name,0),[0]*10)
-            w=aggregate.get(("SE",name,1),[0]*10)
+            v=aggregate.get(("SE",name,0),[0]*22)
+            w=aggregate.get(("SE",name,1),[0]*22)
             def metrics(z):
                 n=z[0]
-                return dict(n=n,hit=z[1]/n if n else None,first=z[5]/n if n else None,first_up=z[7]/n if n else None,first_down=z[6]/n if n else None,above=z[2],below=n-z[2],mean_days=z[9]/z[1] if z[1] else None)
-            rows.append(dict(rule=name,SE=metrics(v),validation=metrics(w)))
-        rows.sort(key=lambda x:(x["SE"]["n"]>=30,x["SE"]["first"] or 0,x["SE"]["hit"] or 0),reverse=True)
+                return dict(n=n,hit=z[1]/n if n else None,first=z[5]/n if n else None,first_up=z[7]/n if n else None,first_down=z[6]/n if n else None,above=z[2],below=n-z[2],mean_days=z[9]/z[1] if z[1] else None, baseline_r=z[10], filtered_baseline_r=z[13], target_r=z[12], improvement_r=z[12]-z[10], target_wins=z[14], above_2r=z[15], wins_above_2r=z[16], below_stop=z[18], below_baseline_wins=z[20], peak_r=z[21]/n if n else None)
+            stocks=[dict(symbol=s,SE=metrics(z.get((name,0),[0]*22)),validation=metrics(z.get((name,1),[0]*22))) for s,z in per_stock.items() if (name,0) in z or (name,1) in z]
+            eligible=[s for s in stocks if s["SE"]["n"]>=10 and s["validation"]["n"]>=5]
+            better=sum(s["SE"]["improvement_r"]>0 and s["validation"]["improvement_r"]>0 for s in eligible)
+            rows.append(dict(rule=name,SE=metrics(v),validation=metrics(w),stocks=stocks,eligible_stocks=len(eligible),better_stocks=better))
+        rows.sort(key=lambda x:(x["SE"]["n"]>=30,x["better_stocks"],x["SE"]["improvement_r"]),reverse=True)
         job.update(status="complete",rows=rows,signals=signals)
         target_save(next(k for k,v in TARGET_JOBS.items() if v is job),job)
     except Exception as exc:job.update(status="error",error=str(exc))
