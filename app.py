@@ -1174,7 +1174,7 @@ def strat_page():
 
 from klar_target import target_study
 TARGET_JOBS={}
-TARGET_CHECKPOINT=Path('/tmp/klar-target-checkpoint.json')
+TARGET_CHECKPOINT=Path('/tmp/klar-target-ljus-v2.json')
 def target_save(key,job):
     import json
     tmp=TARGET_CHECKPOINT.with_suffix('.tmp')
@@ -1209,15 +1209,14 @@ def target_worker(job):
                 except Exception as exc:job["errors"].append(market+" "+item["symbol"]+": "+str(exc)[:100])
                 job["done"]+=1
         rows=[]
-        names={name for market,name,split in aggregate}
-        for name in names:
-            row=dict(rule=name)
-            for market in ("SE","US"):
-                v=aggregate.get((market,name,0),[0]*10)
-                w=aggregate.get((market,name,1),[0]*10)
-                row[market]=dict(n=v[0],hit=v[1]/v[0] if v[0] else None,mean_r=v[4]/v[0] if v[0] else None,n_2r=v[2],hit_2r=v[3]/v[2] if v[2] else None,downside=name.startswith("NEDÅT | "),stop_rate=v[8]/v[0] if v[0] and name.startswith("NEDÅT | ") else None,rr2_rate=v[5]/v[0] if v[0] and name.startswith("NEDÅT | ") else None,expectancy=v[6]/v[0] if v[0] and not name.startswith("NEDÅT | ") else None,validation_expectancy=w[6]/w[0] if w[0] and not name.startswith("NEDÅT | ") else None,close_hit=v[7]/v[0] if v[0] else None,validation_n=w[0],validation_hit=w[1]/w[0] if w[0] else None,timeout=v[8],mean_days=v[9]/v[1] if v[1] else None,validation_n_2r=w[2],validation_hit_2r=w[3]/w[2] if w[2] else None)
-            rows.append(row)
-        rows.sort(key=lambda x:(x["SE"]["n"]>=30,x["SE"]["expectancy"] if x["SE"]["expectancy"] is not None else -999),reverse=True)
+        for name in {name for market,name,split in aggregate}:
+            v=aggregate.get(("SE",name,0),[0]*10)
+            w=aggregate.get(("SE",name,1),[0]*10)
+            def metrics(z):
+                n=z[0]
+                return dict(n=n,hit=z[1]/n if n else None,first=z[5]/n if n else None,first_up=z[7]/n if n else None,first_down=z[6]/n if n else None,above=z[2],below=n-z[2],mean_days=z[9]/z[1] if z[1] else None)
+            rows.append(dict(rule=name,SE=metrics(v),validation=metrics(w)))
+        rows.sort(key=lambda x:(x["SE"]["n"]>=30,x["SE"]["first"] or 0,x["SE"]["hit"] or 0),reverse=True)
         job.update(status="complete",rows=rows,signals=signals)
         target_save(next(k for k,v in TARGET_JOBS.items() if v is job),job)
     except Exception as exc:job.update(status="error",error=str(exc))
