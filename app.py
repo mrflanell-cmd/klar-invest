@@ -1335,3 +1335,104 @@ def target_result(key:str):
 @app.get("/klar-target",response_class=HTMLResponse)
 def target_page():
     return Path(__file__).with_name("klar-target.html").read_text(encoding="utf-8")
+
+
+# TOM 4H historical backtest — separate from the live scanner.
+TOM_BT_JOBS={}
+def tom_history_4h(item, period="730d"):
+    url="https://query1.finance.yahoo.com/v8/finance/chart/"+requests.utils.quote(item["symbol"],safe="")
+    r=requests.get(url,params={"range":period,"interval":"60m","includePrePost":"false"},
+                   headers={"User-Agent":"Mozilla/5.0"},timeout=18)
+    r.raise_for_status(); result=r.json().get("chart",{}).get("result") or []
+    if not result: raise ValueError("Ingen timhistorik")
+    d=result[0]; q=d["indicators"]["quote"][0]; zone=ZoneInfo("Europe/Stockholm"); groups={}
+    for i,t in enumerate(d.get("timestamp",[])):
+        vals=[q[k][i] for k in ("open","high","low","close")]
+        if any(v is None for v in vals): continue
+        stamp=dt.datetime.fromtimestamp(t,zone)
+        if stamp.weekday()>=5 or stamp.time()<dt.time(9) or stamp.time()>=dt.time(17): continue
+        hour=9 if stamp.hour<13 else 13
+        groups.setdefault((stamp.date(),hour),[]).append((stamp,*vals))
+    bars=[]
+    for (day,hour),rows in sorted(groups.items()):
+        if len(rows)<4: continue
+        rows=sorted(rows,key=lambda x:x[0])[:4]
+        bars.append({"date":f"{day} {hour:02d}:00","open":rows[0][1],
+          "high":max(x[2] for x in rows),"low":min(x[3] for x in rows),"close":rows[-1][4]})
+    return bars
+
+def tom_backtest_one(item):
+    bars=tom_history_4h(item); trades=[]
+    for i in range(1,len(bars)-1):
+        a,b=bars[i-1],bars[i]
+        if not (b["low"]<a["low"] and b["close"]>a["high"]): continue
+        entry=a["open"] if a["close"]<a["open"] else a["close"]
+        stop=b["low"]; risk=entry-stop
+        if risk<=0: continue
+        # Limit order becomes active only after confirmation candle has closed.
+        fill=None
+        for j in range(i+1,len(bars)):
+            x=bars[j]
+            if x["low"]<=entry<=x["high"] or x["open"]<=entry:
+                fill=j; break
+            if j-i>=10: break
+        if fill is None: continue
+        for rr in (1,1.5,2,2.5,3,4,5):
+            tp=entry+rr*risk; outcome=None; exit_i=None
+            mae=0; mfe=0
+            for j in range(fill,len(bars)):
+                x=bars[j]; mae=min(mae,(x["low"]-entry)/risk); mfe=max(mfe,(x["high"]-entry)/risk)
+                hit_sl=x["low"]<=stop; hit_tp=x["high"]>=tp
+                if hit_sl and hit_tp:
+                    outcome="AMBIG"; exit_i=j; break # 4H OHLC cannot know intrabar order.
+                if hit_sl: outcome="SL"; exit_i=j; break
+                if hit_tp: outcome="TP"; exit_i=j; break
+                if j-fill>=40: outcome="TIME"; exit_i=j; break
+            trades.append({"symbol":item["symbol"],"signal":b["date"],"entry":round(entry,4),
+              "stop":round(stop,4),"rr":rr,"outcome":outcome,"bars_to_exit":None if exit_i is None else exit_i-fill,
+              "mae_r":round(mae,3),"mfe_r":round(mfe,3),"risk_pct":round(100*risk/entry,2)})
+    return trades
+
+def tom_bt_worker(job):
+    try:
+        items,note=universe("SE"); items=[x for x in items if x.get("exchange") in ("OMXSTO","FIRST_NORTH")]
+        job.update(total=len(items),note=note)
+        alltr=[]
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            fut={pool.submit(tom_backtest_one,x):x for x in items}
+            for f in as_completed(fut):
+                try: alltr.extend(f.result())
+                except Exception as exc: job["errors"].append(fut[f]["ticker"]+": "+str(exc)[:120])
+                job["done"]+=1
+        rows=[]
+        for rr in (1,1.5,2,2.5,3,4,5):
+            t=[x for x in alltr if x["rr"]==rr]; resolved=[x for x in t if x["outcome"] in ("TP","SL")]
+            wins=sum(x["outcome"]=="TP" for x in resolved); losses=len(resolved)-wins
+            net=wins*rr-losses; grosswin=wins*rr
+            pf=(grosswin/losses) if losses else None
+            rows.append({"rr":rr,"trades":len(t),"resolved":len(resolved),"wins":wins,"losses":losses,
+              "ambiguous":sum(x["outcome"]=="AMBIG" for x in t),"timeout":sum(x["outcome"]=="TIME" for x in t),
+              "winrate":round(100*wins/len(resolved),2) if resolved else None,
+              "net_r":round(net,2),"avg_r":round(net/len(resolved),3) if resolved else None,
+              "profit_factor":round(pf,3) if pf is not None else None,
+              "avg_mfe_r":round(sum(x["mfe_r"] for x in t)/len(t),3) if t else None,
+              "avg_mae_r":round(sum(x["mae_r"] for x in t)/len(t),3) if t else None})
+        job.update(status="complete",rows=rows,trades=alltr)
+    except Exception as exc: job.update(status="error",error=str(exc))
+
+@app.post("/api/tom-4h-backtest")
+def tom_bt_start():
+    if any(x["status"]=="running" for x in TOM_BT_JOBS.values()):
+        return {"id":next(k for k,v in TOM_BT_JOBS.items() if v["status"]=="running")}
+    key=uuid.uuid4().hex; job=TOM_BT_JOBS[key]=dict(status="running",total=0,done=0,errors=[],rows=[],trades=[])
+    threading.Thread(target=tom_bt_worker,args=(job,),daemon=True).start(); return {"id":key}
+
+@app.get("/api/tom-4h-backtest/{key}")
+def tom_bt_result(key:str):
+    from fastapi import HTTPException
+    if key not in TOM_BT_JOBS: raise HTTPException(404,"Backtest saknas")
+    return TOM_BT_JOBS[key]
+
+@app.get("/tom-4h-backtest",response_class=HTMLResponse)
+def tom_bt_page():
+    return Path(__file__).with_name("tom-4h-backtest.html").read_text(encoding="utf-8")
