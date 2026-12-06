@@ -847,6 +847,47 @@ def basic_scan_progress(job_id: str):
     return BASIC_JOBS.get(job_id, {"state":"missing","message":"Sökningen finns inte"})
 
 
+def history_4h(item):
+    """Build completed Swedish 4H bars from Yahoo 60m data, anchored at 09:00 Stockholm."""
+    url="https://query1.finance.yahoo.com/v8/finance/chart/"+requests.utils.quote(item["symbol"],safe="")
+    r=requests.get(url,params={"range":"1mo","interval":"60m"},headers={"User-Agent":"Mozilla/5.0"},timeout=12)
+    r.raise_for_status()
+    result=r.json().get("chart",{}).get("result") or []
+    if not result: raise ValueError("Inga 4H-kursdata")
+    d=result[0]
+    if d.get("meta",{}).get("currency")!="SEK": raise ValueError("Fel valuta")
+    q=d["indicators"]["quote"][0]; zone=ZoneInfo("Europe/Stockholm"); groups={}
+    for ix,t in enumerate(d.get("timestamp",[])):
+        vals=[q[k][ix] for k in ("open","high","low","close")]
+        if any(v is None for v in vals): continue
+        stamp=dt.datetime.fromtimestamp(t,zone)
+        # Swedish cash session: two complete 4H blocks, 09-13 and 13-17.
+        if stamp.weekday()>=5 or stamp.time()<dt.time(9,0) or stamp.time()>=dt.time(17,0): continue
+        start_hour=9 if stamp.hour<13 else 13
+        key=(stamp.date(),start_hour)
+        groups.setdefault(key,[]).append((stamp,*vals))
+    bars=[]
+    for (day,hour),rows in sorted(groups.items()):
+        # Require four hourly observations so a partial block can never confirm.
+        if len(rows)<4: continue
+        rows=sorted(rows,key=lambda x:x[0])[:4]
+        bars.append({"date":str(day)+" "+f"{hour:02d}:00","open":rows[0][1],
+                     "high":max(x[2] for x in rows),"low":min(x[3] for x in rows),
+                     "close":rows[-1][4]})
+    return bars
+
+def tom_4h_signal(bars):
+    """KLAR mechanical Tom-inspired bullish 4H sweep/reclaim variant."""
+    if len(bars)<2: return None
+    first,sweep=bars[-2:]
+    if not (sweep["low"] < first["low"] and sweep["close"] > first["high"]):
+        return None
+    entry=first["open"] if first["close"] < first["open"] else first["close"]
+    stop=sweep["low"]
+    if entry<=stop: return None
+    return {"first":first,"sweep":sweep,"entry":entry,"stop":stop,
+            "target_2r":entry+2*(entry-stop)}
+
 def unified_patterns(bars):
     """Only the two approved daily signals, using completed OHLC bars."""
     out = []
@@ -994,6 +1035,21 @@ def run_unified_scan(job_id, options):
                 patterns = unified_patterns(bars)
                 if combined:
                     patterns.append(("combined", combined[0], last))
+                try:
+                    h4 = history_4h(item)
+                    tom = tom_4h_signal(h4)
+                    if tom:
+                        job["results"].append({
+                            "ticker":item["ticker"],"name":item["name"],
+                            "symbol":item["symbol"],"exchange":item.get("exchange"),
+                            "date":tom["sweep"]["date"],"pattern":"tom_4h",
+                            "confirmed":True,"status":"BEKRÄFTAD – TOM 4H",
+                            "entry":round(tom["entry"],4),"stop":round(tom["stop"],4),
+                            "target_2r":round(tom["target_2r"],4),
+                            "close":round(tom["sweep"]["close"],4)
+                        })
+                except Exception:
+                    pass
                 for method, red, signal in patterns:
                     entry, stop = red["open"], red["low"] if method == "combined" else red["close"]
                     if entry <= stop:
