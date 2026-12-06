@@ -1184,20 +1184,10 @@ def target_save(key,job):
 def target_worker(job):
     try:
         items=[]; notes=[]
-        for market in ("SE","US"):
+        for market in ("SE",):
             try:
                 batch,note=universe(market)
-                if market=="SE":batch=[x for x in batch if x.get("exchange") in ("OMXSTO","FIRST_NORTH")]
-                else:
-                    try:
-                        response=requests.get("https://www.nasdaqtrader.com/dynamic/SymDir/otherlisted.txt",timeout=25)
-                        response.raise_for_status()
-                        for line in response.text.splitlines()[1:]:
-                            parts=line.split("|")
-                            if len(parts)>=7 and parts[2] in ("N","A") and parts[4]=="N" and parts[6]=="N" and re.fullmatch(r"[A-Z]{1,5}",parts[0]):
-                                batch.append(dict(symbol=parts[0],ticker=parts[0],name=parts[1]))
-                        note+=" NYSE/NYSE American tillagda från otherlisted."
-                    except Exception as exc:note+=" NYSE-tillägg misslyckades: "+str(exc)[:100]
+                batch=[x for x in batch if x.get("exchange") in ("OMXSTO","FIRST_NORTH")]
                 items.extend((market,x) for x in {x["symbol"]:x for x in batch}.values())
                 notes.append(market+": "+note)
             except Exception as exc:job["errors"].append(market+": "+str(exc)[:150])
@@ -1227,7 +1217,7 @@ def target_worker(job):
                 w=aggregate.get((market,name,1),[0]*10)
                 row[market]=dict(n=v[0],hit=v[1]/v[0] if v[0] else None,mean_r=v[4]/v[0] if v[0] else None,n_2r=v[2],hit_2r=v[3]/v[2] if v[2] else None,downside=name.startswith("NEDÅT | "),stop_rate=v[8]/v[0] if v[0] and name.startswith("NEDÅT | ") else None,rr2_rate=v[5]/v[0] if v[0] and name.startswith("NEDÅT | ") else None,expectancy=v[6]/v[0] if v[0] and not name.startswith("NEDÅT | ") else None,validation_expectancy=w[6]/w[0] if w[0] and not name.startswith("NEDÅT | ") else None,close_hit=v[7]/v[0] if v[0] else None,validation_n=w[0],validation_hit=w[1]/w[0] if w[0] else None,timeout=v[8],mean_days=v[9]/v[1] if v[1] else None,validation_n_2r=w[2],validation_hit_2r=w[3]/w[2] if w[2] else None)
             rows.append(row)
-        rows.sort(key=lambda x:(min(x["SE"]["n"],x["US"]["n"])>=30,min(x["SE"]["expectancy"] if x["SE"]["expectancy"] is not None else -999,x["US"]["expectancy"] if x["US"]["expectancy"] is not None else -999)),reverse=True)
+        rows.sort(key=lambda x:(x["SE"]["n"]>=30,x["SE"]["expectancy"] if x["SE"]["expectancy"] is not None else -999),reverse=True)
         job.update(status="complete",rows=rows,signals=signals)
         target_save(next(k for k,v in TARGET_JOBS.items() if v is job),job)
     except Exception as exc:job.update(status="error",error=str(exc))
