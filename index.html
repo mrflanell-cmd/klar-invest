@@ -218,7 +218,7 @@ function renderMatches(){
   const plan=document.createElement('td');plan.className='trade-plan';const p=tradePlan(item);plan.textContent=item.pattern==='two_candles'?'VÄNTA PÅ GRÖN BEKRÄFTELSE · preliminär plan: '+(p?formatPlan(p):'saknas'):p?formatPlan(p):'Ingen giltig handelsplan';
   tr.dataset.ticker=item.ticker;tr._scanItem=item;tr.append(plan);
   const td=document.createElement('td');
-  const tv=document.createElement('a');tv.href='https://www.tradingview.com/chart/?symbol='+encodeURIComponent('OMXSTO:'+item.ticker.replaceAll(' ','_'));tv.target='_blank';tv.rel='noopener noreferrer';tv.textContent='TradingView';td.append(tv);
+  if(item.pattern==='tom_4h'){const own=document.createElement('a');const qp=new URLSearchParams({symbol:item.symbol,interval:'4h',entry:item.entry,stop:item.stop,target:item.target_2r});own.href='/chart?'+qp.toString();own.textContent='📊 VISA 4H-GRAF';own.className='small-action';td.append(own);}else{const tv=document.createElement('a');tv.href='https://www.tradingview.com/chart/?symbol='+encodeURIComponent('OMXSTO:'+item.ticker.replaceAll(' ','_'));tv.target='_blank';tv.rel='noopener noreferrer';tv.textContent='TradingView';td.append(tv);}
   const av=document.createElement('a');av.href='https://www.avanza.se/';av.target='_blank';av.rel='noopener noreferrer';av.textContent='Avanza sök';av.className='small-action';av.addEventListener('click',()=>{if(navigator.clipboard?.writeText)navigator.clipboard.writeText(item.name||item.ticker).catch(()=>{});});td.append(av);
   tr.append(td);body.append(tr);
  }
