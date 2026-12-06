@@ -1448,3 +1448,7 @@ def tom_bt_result(key:str):
 @app.get("/tom-4h-backtest",response_class=HTMLResponse)
 def tom_bt_page():
     return Path(__file__).with_name("tom-4h-backtest.html").read_text(encoding="utf-8")
+
+# Independent research page; production screening unchanged.
+from tom_research import install as install_tom_research
+install_tom_research(app, universe)
