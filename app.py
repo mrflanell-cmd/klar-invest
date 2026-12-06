@@ -1174,6 +1174,13 @@ def strat_page():
 
 from klar_target import target_study
 TARGET_JOBS={}
+TARGET_CHECKPOINT=Path('/tmp/klar-target-checkpoint.json')
+def target_save(key,job):
+    import json
+    tmp=TARGET_CHECKPOINT.with_suffix('.tmp')
+    tmp.write_text(json.dumps({'id':key,'job':job},default=str),encoding='utf-8')
+    tmp.replace(TARGET_CHECKPOINT)
+
 def target_worker(job):
     try:
         items=[]; notes=[]
@@ -1218,15 +1225,17 @@ def target_worker(job):
             for market in ("SE","US"):
                 v=aggregate.get((market,name,0),[0]*10)
                 w=aggregate.get((market,name,1),[0]*10)
-                row[market]=dict(n=v[0],hit=v[1]/v[0] if v[0] else None,mean_r=v[4]/v[0] if v[0] else None,n_2r=v[2],hit_2r=v[3]/v[2] if v[2] else None,expectancy=v[6]/v[0] if v[0] else None,validation_expectancy=w[6]/w[0] if w[0] else None,close_hit=v[7]/v[0] if v[0] else None,validation_n=w[0],validation_hit=w[1]/w[0] if w[0] else None,timeout=v[8],mean_days=v[9]/v[1] if v[1] else None,validation_n_2r=w[2],validation_hit_2r=w[3]/w[2] if w[2] else None)
+                row[market]=dict(n=v[0],hit=v[1]/v[0] if v[0] else None,mean_r=v[4]/v[0] if v[0] else None,n_2r=v[2],hit_2r=v[3]/v[2] if v[2] else None,downside=name.startswith("NEDÅT | "),stop_rate=v[8]/v[0] if v[0] and name.startswith("NEDÅT | ") else None,rr2_rate=v[5]/v[0] if v[0] and name.startswith("NEDÅT | ") else None,expectancy=v[6]/v[0] if v[0] and not name.startswith("NEDÅT | ") else None,validation_expectancy=w[6]/w[0] if w[0] and not name.startswith("NEDÅT | ") else None,close_hit=v[7]/v[0] if v[0] else None,validation_n=w[0],validation_hit=w[1]/w[0] if w[0] else None,timeout=v[8],mean_days=v[9]/v[1] if v[1] else None,validation_n_2r=w[2],validation_hit_2r=w[3]/w[2] if w[2] else None)
             rows.append(row)
         rows.sort(key=lambda x:(min(x["SE"]["n"],x["US"]["n"])>=30,min(x["SE"]["expectancy"] if x["SE"]["expectancy"] is not None else -999,x["US"]["expectancy"] if x["US"]["expectancy"] is not None else -999)),reverse=True)
         job.update(status="complete",rows=rows,signals=signals)
+        target_save(next(k for k,v in TARGET_JOBS.items() if v is job),job)
     except Exception as exc:job.update(status="error",error=str(exc))
 @app.post("/api/klar-target")
 def target_start():
     from fastapi import HTTPException
-    if any(j["status"]=="running" for j in TARGET_JOBS.values()):raise HTTPException(409,"Test pågår")
+    for key,j in TARGET_JOBS.items():
+        if j["status"]=="running":return {"id":key}
     if len(TARGET_JOBS)>=3:TARGET_JOBS.pop(next(iter(TARGET_JOBS)))
     key=uuid.uuid4().hex
     job=TARGET_JOBS[key]=dict(status="running",total=0,done=0,errors=[],rows=[],signals=[])
@@ -1235,6 +1244,10 @@ def target_start():
 @app.get("/api/klar-target/{key}")
 def target_result(key:str):
     from fastapi import HTTPException
+    if key not in TARGET_JOBS and TARGET_CHECKPOINT.exists():
+        import json
+        saved=json.loads(TARGET_CHECKPOINT.read_text(encoding="utf-8"))
+        if saved["id"]==key:TARGET_JOBS[key]=saved["job"]
     if key not in TARGET_JOBS:raise HTTPException(404,"Test saknas")
     return TARGET_JOBS[key]
 @app.get("/klar-target",response_class=HTMLResponse)
