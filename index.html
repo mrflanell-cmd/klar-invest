@@ -127,6 +127,7 @@ html,body{background:#000!important}main{background:transparent!important}
 <div class="strategy-choice-grid" id="strategy-grid">
 <button type="button" class="strategy-choice is-selected" data-pattern="combined" aria-pressed="true"><strong>1. KLAR – KOMBINERAD</strong><small>🔴 → 🟢 → Bekräftelse / Inside Bar</small><small data-count="combined">0 träffar</small></button><button type="button" class="strategy-choice" data-pattern="two_candles" aria-pressed="false"><svg viewBox="0 0 230 130" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Rött och grönt setup-ljus" style="width:100%;height:105px;background:#f7faf6;border-radius:10px"><line x1="8" y1="32" x2="224" y2="32" stroke="#c18b38" stroke-width="1.5" stroke-dasharray="5 4"/><line x1="8" y1="88" x2="224" y2="88" stroke="#c18b38" stroke-width="1.5" stroke-dasharray="5 4"/><text x="8" y="24" font-size="10" fill="#65552f">RÖD OPEN</text><text x="8" y="101" font-size="10" fill="#65552f">RÖD CLOSE</text><line x1="72" y1="19" x2="72" y2="112" stroke="#c44848" stroke-width="3"/><rect x="59" y="32" width="26" height="56" rx="2" fill="#d95a50"/><line x1="130" y1="67" x2="130" y2="119" stroke="#26946b" stroke-width="3"/><rect x="117" y="73" width="26" height="30" rx="2" fill="#31a878"/><text x="67" y="125" font-size="10" fill="#33483a">1</text><text x="126" y="125" font-size="10" fill="#33483a">2</text></svg><strong>2. TVÅ LJUS – MÖJLIGHET</strong><small data-count="two_candles">0 träffar</small></button>
 <button type="button" class="strategy-choice" data-pattern="klar_klick" aria-pressed="false"><svg viewBox="0 0 230 130" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Rött, grönt och grönt bekräftelseljus" style="width:100%;height:105px;background:#f7faf6;border-radius:10px"><line x1="8" y1="32" x2="224" y2="32" stroke="#c18b38" stroke-width="1.5" stroke-dasharray="5 4"/><line x1="8" y1="88" x2="224" y2="88" stroke="#c18b38" stroke-width="1.5" stroke-dasharray="5 4"/><text x="8" y="24" font-size="10" fill="#65552f">RÖD OPEN</text><text x="8" y="101" font-size="10" fill="#65552f">RÖD CLOSE</text><line x1="72" y1="19" x2="72" y2="112" stroke="#c44848" stroke-width="3"/><rect x="59" y="32" width="26" height="56" rx="2" fill="#d95a50"/><line x1="130" y1="67" x2="130" y2="119" stroke="#26946b" stroke-width="3"/><rect x="117" y="73" width="26" height="30" rx="2" fill="#31a878"/><line x1="190" y1="6" x2="190" y2="91" stroke="#26946b" stroke-width="3"/><rect x="177" y="12" width="26" height="61" rx="2" fill="#31a878"/><text x="67" y="125" font-size="10" fill="#33483a">1</text><text x="126" y="125" font-size="10" fill="#33483a">2</text><text x="186" y="125" font-size="10" fill="#33483a">3</text></svg><strong>3. TRE LJUS – BEKRÄFTAD</strong><small data-count="klar_klick">0 träffar</small></button>
+<button type="button" class="strategy-choice" data-pattern="tom_4h" aria-pressed="false"><svg viewBox="0 0 230 130" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Tom 4H sweep och reclaim" style="width:100%;height:105px;background:#f7faf6;border-radius:10px"><line x1="70" y1="20" x2="70" y2="110" stroke="#c44848" stroke-width="3"/><rect x="57" y="40" width="26" height="45" rx="2" fill="#d95a50"/><line x1="155" y1="8" x2="155" y2="122" stroke="#26946b" stroke-width="3"/><rect x="142" y="24" width="26" height="42" rx="2" fill="#31a878"/><line x1="35" y1="100" x2="195" y2="100" stroke="#c18b38" stroke-dasharray="5 4"/><text x="50" y="125" font-size="10" fill="#33483a">4H 1</text><text x="140" y="125" font-size="10" fill="#33483a">4H 2</text></svg><strong>4. TOM 4H – SWEEP</strong><small data-count="tom_4h">0 träffar</small></button>
 </div><div class="strategy-description" id="strategy-explanation" aria-live="polite"><h3 id="strategy-search-title">EXAKT DETTA SÖKER SCANNERN</h3><ol id="strategy-rules"></ol><div class="rsi-note" id="strategy-trade-rules"></div><p class="muted" id="strategy-caveat"></p></div>
 </section><section class="panel" id="settings-panel"><button id="settings-toggle" type="button">⚙️ Marknader och filter</button><h2>1. Välj marknader</h2><label class="check"><input type="checkbox" id="stockholm" checked> Nasdaq Stockholm</label><label class="check"><input type="checkbox" id="firstnorth" checked> First North Sweden</label><label class="check"><input type="checkbox" id="ngm" checked> NGM – Nordic SME / Main Regulated</label><label class="check"><input type="checkbox" id="spotlight" checked> Spotlight (datakälla ännu ej verifierad)</label>
 <h2 style="margin-top:22px">2. Aktiekurs (SEK)</h2><div class="prices"><label>Från<input id="min" type="number" min="0" step="0.01" value="10"></label><label>Till<input id="max" type="number" min="0" step="0.01" value="100000"></label></div><p class="muted">Standard: Nasdaq Stockholm, First North, NGM och Spotlight valda. Spotlight kan inte skannas utan verifierad källa; First North-täckning kan vara ofullständig. Endast avslutade dagsljus.</p><button id="start">NY SCANNING →</button><div class="scan-controls is-hidden" id="scan-controls"><button type="button" id="pause-scan">⏸ PAUS</button><button type="button" id="stop-scan">⏹ STOPP</button></div></section>
@@ -156,7 +157,7 @@ function applyScanData(data){
  const m=data.market_counts||{};text('coverage','Stockholm '+(m.OMXSTO??'–')+' · First North '+(m.FIRST_NORTH??'–')+' · NGM '+(m.NGM??'–')+' · Spotlight: ej verifierad'+' · Senaste handelsdag '+(data.required_date||'–'));
  text('warning',[...(data.warnings||[]),...(data.message?[data.message]:[]),...(data.diagnostics?.LOOMIS?['Loomis-kontroll: '+data.diagnostics.LOOMIS]:[])].join(' '));
  if(Array.isArray(data.results)) scanResults=data.results;
- for(const p of ['combined','two_candles','klar_klick']){const el=document.querySelector('[data-count="'+p+'"]');if(el)el.textContent=scanResults.filter(x=>x.pattern===p).length+' träffar'}
+ for(const p of ['combined','two_candles','klar_klick','tom_4h']){const el=document.querySelector('[data-count="'+p+'"]');if(el)el.textContent=scanResults.filter(x=>x.pattern===p).length+' träffar'}
  renderMatches();
 }
 const patternDescriptions={
@@ -178,6 +179,15 @@ const patternDescriptions={
   ],
   trade:'BEKRÄFTAD FORMATION: köp-limit vid Open1 efter stängning. SL = Close1. TP = 2R. Max risk 150 kr. Ingen order skickas automatiskt.',
   note:'Tre avslutade dagsljus i följd. Inga röda bekräftelseljus godkänns.'
+ },
+ tom_4h:{
+  steps:[
+   '4H Ljus 1: valfri färg. Dess Low är nivån som ska sweepas.',
+   '4H Ljus 2: Low2 < Low1 och det färdigstängda ljuset måste stänga över hela Ljus 1: Close2 > High1.',
+   'Entry: om Ljus 1 är rött används Open1. Om Ljus 1 är grönt används Close1.'
+  ],
+  trade:'KLAR mekanisk variant: SL = Ljus 2 Low (sweep-extremen). TP = exakt 2R. Max risk räknas från vald risk. Ingen order skickas automatiskt.',
+  note:'Separat 4H-metod, inte KLAR KLICK. Webbscannern bygger kompletta svenska 4H-block från 60-minutersdata; kontrollera signalen mot ditt TradingView 4H-diagram eftersom leverantörernas 4H-gränser kan skilja sig.'
  }
 };
 function updateStrategyExplanation(){
@@ -286,7 +296,7 @@ async function run(){
  const options={nasdaq_stockholm:$('stockholm').checked,first_north:$('firstnorth').checked,ngm:$('ngm').checked,spotlight:$('spotlight').checked,min_price:min,max_price:max};
  if(!options.nasdaq_stockholm&&!options.first_north&&!options.ngm){alert('Välj minst en verifierad marknad');return}
  if(!Number.isFinite(min)||!Number.isFinite(max)||min<0||max<min){alert('Kontrollera prisintervallet');return}
- scanResults=[];renderMatches();$('result').style.display='block';text('scan-method-summary','Svensk scanning: TVÅ LJUS (möjlighet) · TRE LJUS (grön bekräftelse)');text('state','Startar scanning...');text('warning','');setControls(true);
+ scanResults=[];renderMatches();$('result').style.display='block';text('scan-method-summary','Svensk scanning: KLAR dagsmetoder + TOM 4H sweep/reclaim');text('state','Startar scanning...');text('warning','');setControls(true);
  try{
   const response=await fetch('/api/unified-scan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(options)});
   if(!response.ok)throw Error('Serverfel '+response.status);
