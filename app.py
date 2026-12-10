@@ -1453,3 +1453,6 @@ def tom_bt_page():
 # Independent research page; production screening unchanged.
 from tom_research import install as install_tom_research
 install_tom_research(app, universe)
+
+from klar_entry import install as install_klar_entry
+install_klar_entry(app, universe, history)
