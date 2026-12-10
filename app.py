@@ -848,7 +848,14 @@ def basic_scan_progress(job_id: str):
 
 
 def history_4h(item):
+    now = dt.datetime.now(TZ)
+    # Refresh hourly; never reuse yesterday’s intraday data.
+    return _history_4h_cached(item["symbol"], str(now.date()), now.hour)
+
+@lru_cache(maxsize=4096)
+def _history_4h_cached(symbol, date_key, hour_key):
     """Build completed Swedish 4H bars from Yahoo 60m data, anchored at 09:00 Stockholm."""
+    item = {"symbol": symbol}
     url="https://query1.finance.yahoo.com/v8/finance/chart/"+requests.utils.quote(item["symbol"],safe="")
     r=requests.get(url,params={"range":"1mo","interval":"60m"},headers={"User-Agent":"Mozilla/5.0"},timeout=12)
     r.raise_for_status()
@@ -1002,17 +1009,23 @@ def run_unified_scan(job_id, options):
             try:
                 bars = history(item, "SE", "1mo")
                 if not bars or len(bars) < 2:
-                    return item,None,"Inga stängda dagsljus"
-                return item,bars,None
+                    return item,None,"Inga stängda dagsljus",None
+                tom = None
+                if options.min_price <= bars[-1]["close"] <= options.max_price:
+                    try:
+                        tom = tom_4h_signal(history_4h(item))
+                    except Exception:
+                        pass
+                return item,bars,None,tom
             except Exception as exc:
-                return item,None,str(exc)[:100]
+                return item,None,str(exc)[:100],None
         with ThreadPoolExecutor(max_workers=8) as pool:
             for future in as_completed([pool.submit(check,item) for item in selected]):
                 while job.get("state") == "paused":
                     time.sleep(0.25)
                 if job.get("state") == "stopped":
                     break
-                item,bars,error=future.result()
+                item,bars,error,tom=future.result()
                 job["processed"] += 1
                 if item["ticker"] in ("LOOMIS","NOBA","OCTV_SDB","OCTV-SDB","TRUE_B"):
                     job["diagnostics"][item["ticker"]] = ("Kursfel: " + error) if error else (
@@ -1036,8 +1049,6 @@ def run_unified_scan(job_id, options):
                 if combined:
                     patterns.append(("combined", combined[0], last))
                 try:
-                    h4 = history_4h(item)
-                    tom = tom_4h_signal(h4)
                     if tom:
                         job["results"].append({
                             "ticker":item["ticker"],"name":item["name"],
