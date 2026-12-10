@@ -1456,3 +1456,6 @@ install_tom_research(app, universe)
 
 from klar_entry import install as install_klar_entry
 install_klar_entry(app, universe, history)
+
+from klar_buyday import install as install_klar_buyday
+install_klar_buyday(app, universe, history)
