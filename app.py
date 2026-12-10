@@ -1009,23 +1009,17 @@ def run_unified_scan(job_id, options):
             try:
                 bars = history(item, "SE", "1mo")
                 if not bars or len(bars) < 2:
-                    return item,None,"Inga stängda dagsljus",None
-                tom = None
-                if options.min_price <= bars[-1]["close"] <= options.max_price:
-                    try:
-                        tom = tom_4h_signal(history_4h(item))
-                    except Exception:
-                        pass
-                return item,bars,None,tom
+                    return item,None,"Inga stängda dagsljus"
+                return item,bars,None
             except Exception as exc:
-                return item,None,str(exc)[:100],None
+                return item,None,str(exc)[:100]
         with ThreadPoolExecutor(max_workers=8) as pool:
             for future in as_completed([pool.submit(check,item) for item in selected]):
                 while job.get("state") == "paused":
                     time.sleep(0.25)
                 if job.get("state") == "stopped":
                     break
-                item,bars,error,tom=future.result()
+                item,bars,error=future.result()
                 job["processed"] += 1
                 if item["ticker"] in ("LOOMIS","NOBA","OCTV_SDB","OCTV-SDB","TRUE_B"):
                     job["diagnostics"][item["ticker"]] = ("Kursfel: " + error) if error else (
@@ -1048,19 +1042,6 @@ def run_unified_scan(job_id, options):
                 patterns = unified_patterns(bars)
                 if combined:
                     patterns.append(("combined", combined[0], last))
-                try:
-                    if tom:
-                        job["results"].append({
-                            "ticker":item["ticker"],"name":item["name"],
-                            "symbol":item["symbol"],"exchange":item.get("exchange"),
-                            "date":tom["sweep"]["date"],"pattern":"tom_4h",
-                            "confirmed":True,"status":"BEKRÄFTAD – TOM 4H",
-                            "entry":round(tom["entry"],4),"stop":round(tom["stop"],4),
-                            "target_2r":round(tom["target_2r"],4),
-                            "close":round(tom["sweep"]["close"],4)
-                        })
-                except Exception:
-                    pass
                 for method, red, signal in patterns:
                     entry, stop = red["open"], red["low"] if method == "combined" else red["close"]
                     if entry <= stop:
