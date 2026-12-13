@@ -28,7 +28,7 @@ def study(bars):
         row=dict(date=c["date"],order_date=d["date"],status="untouched",ambiguous=False,
                  red_open=e,red_close=a["close"],green_open=s,green_close=b["close"],
                  l3_open=c["open"],l3_close=c["close"],limit=e,stop=s,target=tp,
-                 planned_risk=e-s, shares=math.floor(CAP/e),open_day4=d["open"],
+                 planned_risk=e-s, shares=math.floor(CAP/e),open_day4=d["open"], high_day4=d["high"], low_day4=d["low"], close_day4=d["close"],
                  l2_wicks_inside=b["low"]>=a["low"] and b["high"]<=a["high"])
         rows.append(row)
         if d["open"]<=s:
@@ -38,7 +38,7 @@ def study(bars):
             continue
         fill=min(e,d["open"])
         row.update(status="filled", fill=fill, actual_distance_to_stop=fill-s,
-                   ambiguous=d["open"]>e and d["high"]>=tp)
+                   ambiguous=d["open"]>e and d["high"]>=tp and d["close"]<tp)
         mode="strict"
         hit=simulate(bars,j,e,s,tp,inclusive=False)
         nohit=simulate(bars,j,e,s,tp,inclusive=False,skip_fill_day_tp=True) if row["ambiguous"] else hit
@@ -69,7 +69,7 @@ def summary(rows,fee):
 
 
 def install(app, universe, history):
-    path=Path(os.environ.get("HARAMI_STATE_PATH","/tmp/klar-harami.json"))
+    path=Path(os.environ.get("HARAMI_V2_STATE_PATH","/tmp/klar-harami-v2.json"))
     lock=threading.Lock()
     empty=dict(status="idle", done=[], rows=[], errors=[], total=0, note="", error=None, symbols={})
     try:
@@ -150,6 +150,6 @@ def install(app, universe, history):
     def klar_harami_export():
         with lock:
             job_out={k:job[k] for k in ("status","done","total","note","rows","errors","error")}
-            data=json.dumps(dict(version="harami-1",position_cap=CAP,horizon=DAYS,gap_rule="Skip if day 4 open <= L2 open",
+            data=json.dumps(dict(version="harami-2",fill_day_target_rule="After intraday limit fill, close at/above target settles target as reached; otherwise high at/above target is ambiguous.",position_cap=CAP,horizon=DAYS,gap_rule="Skip if day 4 open <= L2 open",
                                  stop_rules=["Close < L2 open; exit at next open"],**job_out),ensure_ascii=False,allow_nan=False)
         return JSONResponse(json.loads(data),headers={"Content-Disposition":"attachment; filename=klar-harami.json"})
