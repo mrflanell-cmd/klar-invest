@@ -896,7 +896,7 @@ def tom_4h_signal(bars):
             "target_2r":entry+2*(entry-stop)}
 
 def unified_patterns(bars):
-    """Only the two approved daily signals, using completed OHLC bars."""
+    """Daily scanner signals, using only completed OHLC bars."""
     out = []
     def valid_pair(red, green):
         return (
@@ -915,6 +915,13 @@ def unified_patterns(bars):
                 and confirmation["close"] > confirmation["open"]
                 and confirmation["close"] > red["open"]):
             out.append(("klar_klick", red, confirmation))
+    if len(bars) >= 4:
+        red, green, confirmation, fourth = bars[-4:]
+        if (valid_pair(red, green)
+                and confirmation["close"] > max(confirmation["open"], red["open"])
+                and red["close"] < fourth["close"] < fourth["open"]
+                and 7 <= red["open"] <= 1000):
+            out.append(("klar_fyra", red, fourth))
     return out
 
 
@@ -1035,24 +1042,24 @@ def run_unified_scan(job_id, options):
                     continue
                 job["checked"] += 1
                 last=bars[-1]
-                if not options.min_price <= last["close"] <= options.max_price:
-                    continue
-                job["in_range"] += 1
-                combined = combined_confirmation(bars)
-                patterns = unified_patterns(bars)
-                if combined:
-                    patterns.append(("combined", combined[0], last))
-                for method, red, signal in patterns:
-                    entry, stop = red["open"], red["low"] if method == "combined" else red["close"]
+                original_in_range = options.min_price <= last["close"] <= options.max_price
+                if original_in_range:
+                    job["in_range"] += 1
+                for method, red, signal in unified_patterns(bars):
+                    # Fyra uses the backtest's exact buy-price range in unified_patterns.
+                    if method != "klar_fyra" and not original_in_range:
+                        continue
+                    entry, stop = red["open"], red["close"]
                     if entry <= stop:
                         continue
-                    confirmed = method in ("klar_klick", "combined")
+                    confirmed = method != "two_candles"
                     job["results"].append({
                         "ticker":item["ticker"],"name":item["name"],
                         "symbol":item["symbol"],"exchange":item.get("exchange"),
                         "date":last["date"],"pattern":method,
                         "confirmed":confirmed,
-                        "status":combined[1] if method == "combined" else "BEKRÄFTAD" if confirmed else "TVÅ LJUS – INVÄNTAR BEKRÄFTELSE",
+                        "status":("FYRA – LIMIT NÄSTA BÖRSDAG" if method == "klar_fyra" else
+                                  "BEKRÄFTAD" if confirmed else "TVÅ LJUS – INVÄNTAR BEKRÄFTELSE"),
                         "entry":round(entry,4),"stop":round(stop,4),
                         "target_2r":round(entry+2*(entry-stop),4),
                         "close":round(last["close"],4)
