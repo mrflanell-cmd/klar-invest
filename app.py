@@ -1451,6 +1451,8 @@ install_klar_entry(app, universe, history)
 
 from klar_buyday import install as install_klar_buyday
 install_klar_buyday(app, universe, history)
+from klar_abc import install as install_klar_abc
+install_klar_abc(app, universe, history)
 
 from klar_flow import install as install_klar_flow
 install_klar_flow(app, universe, history)
