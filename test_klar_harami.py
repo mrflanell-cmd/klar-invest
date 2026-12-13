@@ -45,3 +45,18 @@ class Contract(unittest.TestCase):
         self.assertEqual(row["fill"],99)
         self.assertFalse(row["ambiguous"])
         self.assertEqual(row["strict"]["hit"]["date"],b[5]["date"])
+
+    def test_fill_day_close_above_target_proves_post_fill_touch(self):
+        for close in (114,115):
+            b=fixture()
+            b[3].update(open=103,high=116,low=99,close=close)
+            row,=study(b)
+            self.assertEqual((row["fill"],row["stop"],row["target"]),(100,93,114))
+            self.assertFalse(row["ambiguous"])
+            self.assertEqual(row["strict"]["hit"],row["strict"]["nohit"])
+            self.assertEqual(row["strict"]["hit"]["price"],114)
+            self.assertEqual(row["strict"]["hit"]["date"],b[3]["date"])
+        b=fixture()
+        b[3].update(open=103,high=116,low=99,close=113.99)
+        row,=study(b)
+        self.assertTrue(row["ambiguous"])
