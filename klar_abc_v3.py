@@ -20,7 +20,7 @@ def study(bars):
         a,b,c = bars[j-3:j]
         e,s = a["open"],a["close"]
         if not (10 <= e <= 250 and s < e and b["open"] < s
-                and s < b["close"] <= e and c["close"] > e):
+                and s < b["close"] <= e and c["close"] > max(e, c["open"])):
             continue
         abc = ("A" if c["open"] < e else "B" if c["low"] <= e else "C") if c["close"] > a["high"] else "Grund enbart"
         l2_mid_pass=b["close"]>(e+s)/2
@@ -86,7 +86,7 @@ def summary(rows, mode, fee, sma_only=False):
 
 
 def install(app, universe, history):
-    path=Path(os.environ.get("ABC_V3_STATE_PATH","/tmp/klar-abc-v3.json"))
+    path=Path(os.environ.get("ABC_V3_GREEN_STATE_PATH","/tmp/klar-abc-v3-green.json"))
     lock=threading.Lock()
     empty=dict(status="idle", done=[], rows=[], errors=[], total=0, note="", error=None, symbols={})
     try:
@@ -168,6 +168,6 @@ def install(app, universe, history):
     def abc_v3_export():
         with lock:
             job_out={k:job[k] for k in ("status","done","total","note","rows","errors","error")}
-            data=json.dumps(dict(version=3,holdout=HOLDOUT,horizon=DAYS,gap_rule="Skip if day 4 open <= stop",
+            data=json.dumps(dict(version="3-green-1",l3_rule="Close > both L3 open and L1 open",holdout=HOLDOUT,horizon=DAYS,gap_rule="Skip if day 4 open <= stop",
                                  stop_rules=["Close < stop","Close <= stop"],**job_out),ensure_ascii=False,allow_nan=False)
-        return JSONResponse(json.loads(data),headers={"Content-Disposition":"attachment; filename=klar-abc-v3.json"})
+        return JSONResponse(json.loads(data),headers={"Content-Disposition":"attachment; filename=klar-abc-v3-green.json"})

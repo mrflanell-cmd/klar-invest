@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="sv">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>KLAR INVEST · ABC V3</title>
+<title>KLAR INVEST · PIERCING LINE · GRÖNT LJUS 3</title>
 <style>
 :root{color-scheme:dark;--bg:#0b1220;--panel:#121e32;--edge:#283c5a;--ink:#f2f6ff;--dim:#b3c3dc;--green:#55e8b8;--blue:#8bc5ff}*{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.53 system-ui,sans-serif}
@@ -14,14 +14,14 @@ progress{width:100%;height:13px;accent-color:var(--green)} .grid{display:grid;gr
 </style></head>
 <body><main>
 <a href="/klar-abc-v2">← Gå till föregående test, ABC V2</a>
-<p><a href="/klar-abc-stopptest">Öppna ABC Stopptest · L1-stängning mot L2-veke</a></p><p class="eyebrow">KLAR INVEST / ABC V3</p><h1>Två L2-stängningar × två L3-stängningar</h1>
+<p><a href="/klar-abc-stopptest">Öppna ABC Stopptest · L1-stängning mot L2-veke</a></p><p class="eyebrow">KLAR INVEST / ABC V3</p><h1>Piercing Line: grönt ljus 3</h1>
 <p class="muted">Samma köp, stopp och 2R-mål. Vi ändrar bara var bekräftelseljusen stänger. ABC V2 och ordinarie KLAR KLICK är separata.</p>
 <section class="panel">
 <b>Så fungerar jämförelsen</b>
 <ol>
 <li><span class="step">Ljus 1</span> är rött. Öppningen blir köp-limit, stängningen blir stoppnivå.</li>
 <li><span class="step">Ljus 2</span> öppnar under L1:s stängning och stänger över L1:s stängning, men högst vid L1:s öppning. Resultaten delas vid kroppens mitt.</li>
-<li><span class="step">Ljus 3</span> öppnar under L1:s öppning i båda jämförelsegrupperna. Vi jämför stängning över L1:s öppning men högst vid L1:s högsta, med stängning strikt över L1:s högsta.</li>
+<li><span class="step">Ljus 3</span> måste vara <strong>grönt</strong>: det stänger över sin egen öppning och över det röda ljusets öppning. Det behöver inte slå veken i hela grundgruppen. Jämförelsegrupper kan ha ytterligare villkor.</li>
 <li><span class="step">Dag 4</span> är enda köpdagen. Testet avstår om öppningen är på eller under stoppnivån. Målet ligger 2R över planerad limit.</li>
 </ol>
 </section>
@@ -35,8 +35,8 @@ progress{width:100%;height:13px;accent-color:var(--green)} .grid{display:grid;gr
 <label>Courtage per sida <input id="fee" type="number" inputmode="decimal" value="0.25" min="0" max="5" step="0.01"> %</label>
 <label><input id="inclusive" type="checkbox">Stängning exakt vid stopp räknas</label>
 </div>
-<p class="muted">0,25 % är ett räkneexempel. Ingen spread, minimicourtage eller orderkö ingår. R utgår från planerad limit minus stoppnivå.</p>
-<div class="controls"><label>Visa <select id="group"><option value="matris">2 × 2 · båda L3 öppnar under</option><option value="l2">Alla · L2-grupper</option><option value="abc">A / B / C per L2-grupp</option></select></label><label><input id="sma" type="checkbox">Endast L3 under SMA20 / över SMA50</label></div><div class="controls"><label>Period <select id="period"><option value="all">Alla signaler</option><option value="holdout">Senare kontroll · från 2025-01-01</option><option value="dev">Tidig period · före 2025-01-01</option></select></label></div>
+<p class="muted">0,25 % är ett räkneexempel. Ingen utdelning, spread, minimicourtage eller orderkö ingår. Gapöppningar vid eller under stoppnivån hoppas över; en redan aktiv köp-limit kan däremot fyllas. R utgår från planerad limit minus stoppnivå.</p>
+<div class="controls"><label>Visa <select id="group"><option value="matris">2 × 2 · båda L3 öppnar under</option><option value="l2" selected>Alla · L2-grupper</option><option value="abc">A / B / C per L2-grupp</option></select></label><label><input id="sma" type="checkbox">Endast L3 under SMA20 / över SMA50</label></div><div class="controls"><label>Period <select id="period"><option value="all">Alla signaler</option><option value="holdout">Senare kontroll · från 2025-01-01</option><option value="dev">Tidig period · före 2025-01-01</option></select></label></div>
 </section>
 <h2>Resultat per variant</h2>
 <p class="muted">Intervall = sämre till bättre utfall av de två möjliga köpdagarna. Den tidiga perioden utelämnar affärer vars möjliga innehav korsar brytdatumet. Den senare perioden är en känslighetskontroll, inte färsk data efter hypotesvalet.</p>
@@ -91,7 +91,7 @@ el("export").onclick=async()=>{
  if(!navigator.canShare){location.href="/api/klar-abc-v3/export";return;}
  try{
   const r=await fetch("/api/klar-abc-v3/export"); if(!r.ok)throw Error();
-  const file=new File([await r.blob()],"klar-abc-v3.json",{type:"application/json"});
+  const file=new File([await r.blob()],"klar-abc-v3-green.json",{type:"application/json"});
   if(navigator.canShare({files:[file]})){await navigator.share({files:[file]});return;}
  }catch(e){if(e.name==="AbortError")return;}
  location.href="/api/klar-abc-v3/export";
