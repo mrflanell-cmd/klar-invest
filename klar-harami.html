@@ -37,7 +37,7 @@ progress{width:100%;height:13px;accent-color:var(--green)} .grid{display:grid;gr
 <div id="results" class="grid" aria-live="polite"></div>
 <section class="panel"><h2>Så räknar testet</h2>
 <p>Planerad limit 10–250 kr. Ett gap på eller under stoppnivån vid dag 4 ger inget köp. Realiserad risk beror på utförande; R i resultatet använder avståndet mellan planerad limit och stoppnivå. Höga/låga dagskurser anger ett prisintervall, inte orderkö eller lönsamhet.</p>
-<p>Om ordern fylls efter öppning och köpdagens högsta når målet går dagsdata inte att tidsordna. Testet räknar båda vägarna: mål efter köp, eller inget mål den dagen och fortsatt position. Ingen sådan affär tas bort.</p>
+<p>Om målet nås som högsta men köpdagens stängning är under målet kan dagsdata inte avgöra ordningen vid ett intradagsköp. Stänger dagen på eller över målet räknas målet som nått efter att köpgränsen passerats. Testet räknar båda vägarna: mål efter köp, eller inget mål den dagen och fortsatt position. Ingen sådan affär tas bort.</p>
 <p>Med standardvalet bekräftas stoppet först vid stängning <strong>under</strong> nivån; positionen stängs då till nästa öppningskurs i simuleringen. Om inget annat händer avslutas affären på handelsdag 20. Köpdagens kurs måste nå limit; det garanterar inte ett verkligt avslut.</p>
 <p>Fem års rullande historik från samma kurskälla och symbolurval (OMX Stockholm / First North där källan har data). Senaste signaler utan 20 dagar plus nästa öppning ingår inte. Historisk likviditet, split/jämförbarhet och avnoterade bolag är inte oberoende verifierade.</p></section>
 </main><script>
