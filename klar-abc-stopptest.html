@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="sv">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KLAR INVEST · ABC STOPPTEST</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1220;--panel:#121e32;--edge:#283c5a;--ink:#f2f6ff;--dim:#b3c3dc;--green:#55e8b8;--blue:#8bc5ff}*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.53 system-ui,sans-serif}
+main{width:min(980px,100%);margin:auto;padding:28px 17px 60px}a{color:var(--blue)}h1{font-size:clamp(2rem,7vw,3.8rem);line-height:1.04;margin:.25em 0}.eyebrow{letter-spacing:.13em;color:var(--green);font-weight:750}.muted{color:var(--dim)}
+.panel,article{background:var(--panel);border:1px solid var(--edge);border-radius:16px;padding:17px;margin-top:12px}.controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+button,input,select{font:inherit;border:1px solid var(--edge);border-radius:9px;color:var(--ink);background:#243853;padding:10px 12px}.primary{background:var(--green);color:#08241b;font-weight:750}button:not(:disabled){cursor:pointer}button:disabled{opacity:.55}
+label{display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap}input[type=number]{width:90px}input[type=checkbox]{width:18px;height:18px}
+progress{width:100%;height:13px;accent-color:var(--green)} .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.grid h3{margin:0}.range{font-size:24px;color:var(--green);margin:7px 0}.metrics{font-size:14px;color:var(--dim)}.tag{display:inline-block;border:1px solid #326b66;color:var(--green);border-radius:999px;padding:1px 9px;font-size:12px;vertical-align:middle}.step{color:var(--blue);font-weight:700}
+@media(max-width:570px){.grid{grid-template-columns:1fr}main{padding-top:18px}.panel{padding:14px}} 
+</style></head>
+<body><main>
+<a href="/klar-abc-v3">← Till ABC V3</a>
+<p class="eyebrow">KLAR INVEST / ABC STOPPTEST</p><h1>Stopp vid gröna ljusets veke?</h1>
+<p class="muted">Jämför L1:s stängning med L2:s lägsta. Samma signal, samma inköpspris, två stoppnivåer.</p>
+<section class="panel"><b>Hansa · räkneexempel vid exakt köppris</b>
+<p>Köp-limit <b>47,32 kr</b> på dag 4. 2R = köp-limit + 2 × (köp-limit − stoppnivå).</p>
+<p>🔴 L1 stängning: <b>45,14 kr</b> → risk 2,18 kr → <b>mål 51,68 kr</b><br>🟢 L2 lägsta: <b>44,92 kr</b> → risk 2,40 kr → <b>mål 52,12 kr</b></p>
+</section>
+<section class="panel">
+<div class="controls"><button id="start" class="primary">Starta / återuppta</button><button id="pause">Pausa</button><button id="export" disabled>Dela / ladda ner JSON</button></div>
+<p id="status" role="status">Ansluter till backtestet…</p><progress id="progress" value="0" max="1">0</progress>
+<p id="dates" class="muted"></p><details><summary>Datatäckning</summary><p id="coverage" class="muted">Inga data hämtade ännu.</p></details>
+</section>
+<section class="panel">
+<div class="controls">
+<label>Courtage per sida <input id="fee" type="number" inputmode="decimal" value="0.25" min="0" max="5" step="0.01"> %</label>
+<label><input id="inclusive" type="checkbox">Stängning exakt vid stopp räknas</label>
+</div>
+<p class="muted">0,25 % är ett räkneexempel. Ingen spread, minimicourtage eller orderkö ingår. R utgår från planerad limit minus stoppnivå.</p>
+<div class="controls"><label><input id="sma" type="checkbox">Endast L3 under SMA20 / över SMA50</label></div><div class="controls"><label>Period <select id="period"><option value="all">Alla signaler</option><option value="holdout">Senare kontroll · från 2025-01-01</option><option value="dev">Tidig period · före 2025-01-01</option></select></label></div>
+</section>
+<h2>Resultat per variant</h2>
+<p class="muted">Intervall = sämre till bättre utfall av de två möjliga köpdagarna. Den tidiga perioden utelämnar affärer vars möjliga innehav korsar brytdatumet. Den senare perioden är en känslighetskontroll, inte färsk data efter hypotesvalet.</p>
+<div id="results" class="grid" aria-live="polite"></div>
+<section class="panel"><h2>Så räknar testet</h2>
+<p>Signalerna är exakt samma som i ABC V3. För båda alternativen läggs köp-limit vid L1:s öppning för dag 4. L1:s stängning respektive det gröna L2:s lägsta blir stopp; målet sätts till 2R från planerad limit. Öppning på eller under respektive stopp ger inget köp för det alternativet.</p><p><strong>Alla köp:</strong> respektive stopp får var sitt genomförbart urval. <strong>Samma köp:</strong> bara signaler där båda stoppen skulle ha fyllt order. Varje R beräknas på alternativets egen planerade risk, inte på ett gemensamt kronbelopp.</p>
+<p>Om ordern fylls efter öppning och köpdagens högsta når målet går dagsdata inte att tidsordna. Testet räknar båda vägarna: mål efter köp, eller inget mål den dagen och fortsatt position. Ingen sådan affär tas bort.</p>
+<p>Med standardvalet bekräftas stoppet först vid stängning <strong>under</strong> nivån; positionen stängs då till nästa öppningskurs i simuleringen. Om inget annat händer avslutas affären på handelsdag 20. Köpdagens kurs måste nå limit; det garanterar inte ett verkligt avslut.</p>
+<p>Fem års rullande historik från samma kurskälla och symbolurval (OMX Stockholm / First North där källan har data). Senaste signaler utan 20 dagar plus nästa öppning ingår inte. Historisk likviditet, split/jämförbarhet och avnoterade bolag är inte oberoende verifierade.</p></section>
+</main><script>
+const el=id=>document.getElementById(id);
+let info, request=0, action=false, timer;
+const fmt=x=>x==null?"—":(x>0?"+":"")+x.toLocaleString("sv-SE",{minimumFractionDigits:2,maximumFractionDigits:2});
+const names={idle:"Inte startat",running:"Kör på servern",paused:"Pausat",complete:"Klart",error:"Fel"};
+function draw(){
+ if(!info)return;
+ const node=el("results"); node.replaceChildren();
+ for(const x of info.groups[el("period").value]){
+  const a=document.createElement("article");
+  const add=(tag,c,t)=>{const e=document.createElement(tag);e.className=c;e.textContent=t;a.append(e);};
+  add("h3","",x.label);add("div","metrics",x.red.signals+" signaler");
+  for(const [key,name] of [["red","🔴 L1 stängning"],["green","🟢 L2 lägsta"]]){
+    const b=x[key], p=x[key+"_paired"];
+    const range=x=>fmt(x.low)+(x.low===x.high?"":" … "+fmt(x.high))+(x.low==null?"":" R netto i snitt");
+    add("h4","",name);add("div","range",range(b));
+    add("div","metrics",b.filled+" egna köp · "+b.gaps+" gap avstod · "+b.ambiguous+" oklara köpdagar");
+    add("div","metrics","Samma "+x.paired+" köp: "+range(p)+" · "+p.ambiguous+" oklara");
+  }
+  node.append(a);
+ }
+}
+async function poll(){
+ let n=++request;
+ try{
+  const fee=el("fee").value;
+  const r=await fetch("/api/klar-abc-stopptest?fee_pct="+encodeURIComponent(fee===""?"0.25":fee)+"&inclusive="+el("inclusive").checked+"&sma_only="+el("sma").checked,{cache:"no-store"});
+  if(!r.ok)throw Error(r.status===422?"Courtage måste vara 0–5 % per sida.":"Ingen kontakt med testet.");
+  const d=await r.json();if(n!==request)return;info=d;
+  el("status").textContent=names[d.status]+" · "+d.done+"/"+d.total+" symboler · "+d.errors+" hämtningsfel"+(d.error?" · "+d.error:"");
+  el("progress").max=d.total||1;el("progress").value=d.done;
+  el("dates").textContent=d.first?"Signalperiod: "+d.first+" till "+d.last+(d.status==="complete"?"":" (hittills)"):"Ingen signal att visa ännu.";
+  el("coverage").textContent=d.note||"Inga data hämtade ännu.";
+  el("start").disabled=action||["running","complete"].includes(d.status);
+  el("pause").disabled=action||d.status!=="running";
+  el("export").disabled=!d.done;
+  draw();
+ }catch(e){if(n===request)el("status").textContent=e.message;}
+}
+async function act(a){
+ if(action)return;action=true;el("start").disabled=true;el("pause").disabled=true;
+ try{const r=await fetch("/api/klar-abc-stopptest/"+a,{method:"POST"});if(!r.ok)throw Error("Kunde inte "+(a==="start"?"starta":"pausa")+" testet.");await r.json();action=false;await poll();}
+ catch(e){action=false;el("status").textContent=e.message;el("start").disabled=false;}
+}
+el("start").onclick=()=>act("start");el("pause").onclick=()=>act("pause");el("period").onchange=draw;
+el("fee").onchange=el("inclusive").onchange=el("sma").onchange=poll;
+
+el("export").onclick=async()=>{
+ if(!navigator.canShare){location.href="/api/klar-abc-stopptest/export";return;}
+ try{
+  const r=await fetch("/api/klar-abc-stopptest/export"); if(!r.ok)throw Error();
+  const file=new File([await r.blob()],"klar-abc-stopptest.json",{type:"application/json"});
+  if(navigator.canShare({files:[file]})){await navigator.share({files:[file]});return;}
+ }catch(e){if(e.name==="AbortError")return;}
+ location.href="/api/klar-abc-stopptest/export";
+};
+poll();setInterval(poll,5000);
+</script></body></html>
