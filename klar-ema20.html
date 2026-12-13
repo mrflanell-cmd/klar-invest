@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="sv">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KLAR INVEST · EMA20 · 2R</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1220;--panel:#121e32;--edge:#283c5a;--ink:#f2f6ff;--dim:#b3c3dc;--green:#55e8b8;--blue:#8bc5ff}*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.53 system-ui,sans-serif}
+main{width:min(980px,100%);margin:auto;padding:28px 17px 60px}a{color:var(--blue)}h1{font-size:clamp(2rem,7vw,3.8rem);line-height:1.04;margin:.25em 0}.eyebrow{letter-spacing:.13em;color:var(--green);font-weight:750}.muted{color:var(--dim)}
+.panel,article{background:var(--panel);border:1px solid var(--edge);border-radius:16px;padding:17px;margin-top:12px}.controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+button,input,select{font:inherit;border:1px solid var(--edge);border-radius:9px;color:var(--ink);background:#243853;padding:10px 12px}.primary{background:var(--green);color:#08241b;font-weight:750}button:not(:disabled){cursor:pointer}button:disabled{opacity:.55}
+label{display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap}input[type=number]{width:90px}input[type=checkbox]{width:18px;height:18px}
+progress{width:100%;height:13px;accent-color:var(--green)} .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.grid h3{margin:0}.range{font-size:24px;color:var(--green);margin:7px 0}.metrics{font-size:14px;color:var(--dim)}.tag{display:inline-block;border:1px solid #326b66;color:var(--green);border-radius:999px;padding:1px 9px;font-size:12px;vertical-align:middle}.step{color:var(--blue);font-weight:700}
+@media(max-width:570px){.grid{grid-template-columns:1fr}main{padding-top:18px}.panel{padding:14px}} 
+</style></head>
+<body><main>
+<a href="/">← Till KLAR INVEST</a>
+<p class="eyebrow">KLAR INVEST / EMA20 · 2R</p><h1>EMA20 · 2R</h1>
+<p class="muted">Ett separat backtest. Simulerade utfall, inga riktiga order. Befintliga strategier ändras inte.</p>
+<section class="panel"><b>Grönt dagsljus genom EMA20</b>
+<ol><li>Dagsljuset öppnar under och stänger över samma dags EMA20. Signalen läses först vid stängning.</li>
+<li>Köp-limit vid signalljusets stängningskurs, endast nästa handelsdag. Köp uteblir om öppningen är på eller under signalens lägsta.</li>
+<li>Stoppnivå = signalens lägsta. Mål = 2 gånger risken, räknat från simulerad köpkurs.</li></ol>
+<p><b>Köp 100 kr · stopp 97 kr · mål 106 kr.</b></p></section>
+<section class="panel">
+<div class="controls"><button id="start" class="primary">Starta / återuppta</button><button id="pause">Pausa</button><button id="export" disabled>Dela / ladda ner JSON</button></div>
+<p id="status" role="status">Ansluter till backtestet…</p><progress id="progress" value="0" max="1">0</progress>
+<p id="dates" class="muted"></p><details><summary>Datatäckning</summary><p id="coverage" class="muted">Inga data hämtade ännu.</p></details>
+</section>
+<section class="panel">
+<div class="controls">
+<label>Prisintervall <select id="maxPrice"><option value="250">10–250 kr</option><option value="500">10–500 kr</option></select></label>
+<label>Courtage per sida <input id="fee" type="number" inputmode="decimal" value="0.25" min="0" max="5" step="0.01"> %</label>
+</div>
+<p class="muted">Exempelcourtage 0,25 % per sida; välj 0 för före courtage. Hela aktier: ⌊2 500 kr / planerad köp-limit⌋, avgifter tillkommer. Inget gemensamt kapitalbindningstak över flera affärer.</p>
+</section>
+<h2>Resultat totalt och per signalår</h2>
+<p class="muted">Intervall visar två möjliga utfall om dagsljuset inte avslöjar om målet nåddes före eller efter köpet. Totalt netto i kronor och snitt i R visas separat.</p>
+<div id="results" class="grid" aria-live="polite"></div>
+<section class="panel"><h2>Så räknar testet</h2>
+<p>Valt prisintervall gäller den planerade limiten. Ett gap på eller under stoppnivån på köpdagen ger inget köp. R i resultatet använder avståndet mellan den simulerade köpkursen och stoppnivån. EMA20 startas med ett 20-dagarssnitt, uppdateras med vikten 2/21 och används efter 60 dagsljus. Höga/låga dagskurser anger ett prisintervall, inte orderkö eller lönsamhet.</p>
+<p>Om målet nås som högsta men köpdagens stängning är under målet kan dagsdata inte avgöra ordningen vid ett intradagsköp. Stänger dagen på eller över målet räknas målet som nått efter att köpgränsen passerats. Testet räknar båda vägarna: mål efter köp, eller inget mål den dagen och fortsatt position. Ingen sådan affär tas bort.</p>
+<p>Med standardvalet bekräftas stoppet först vid stängning <strong>under</strong> nivån; positionen stängs då till nästa öppningskurs i simuleringen. Om inget annat händer avslutas affären på handelsdag 20. Köpdagens kurs måste nå limit; det garanterar inte ett verkligt avslut.</p>
+<p>Fem års rullande historik från samma kurskälla och symbolurval (OMX Stockholm / First North där källan har data). Senaste signaler utan 20 dagar plus nästa öppning ingår inte. Historisk likviditet, split/jämförbarhet och avnoterade bolag är inte oberoende verifierade.</p></section>
+</main><script>
+const el=id=>document.getElementById(id);
+let info, request=0, action=false, timer;
+const fmt=x=>x==null?"—":(x>0?"+":"")+x.toLocaleString("sv-SE",{minimumFractionDigits:2,maximumFractionDigits:2});
+const names={idle:"Inte startat",running:"Kör på servern",paused:"Pausat",complete:"Klart",error:"Fel"};
+function draw(){
+ if(!info)return;
+ const node=el("results"); node.replaceChildren();
+ for(const x of info.groups){
+  const a=document.createElement("article");
+  const add=(tag,c,t)=>{const e=document.createElement(tag);e.className=c;e.textContent=t;a.append(e);};
+  const range=(lo,hi)=>fmt(lo)+(lo===hi?"":" … "+fmt(hi));
+  add("h3","",x.label);
+  add("div","range",range(x.net_low,x.net_high)+(x.net_low==null?"":" kr netto"));
+  add("div","metrics",range(x.average_r_low,x.average_r_high)+(x.average_r_low==null?"":" R netto i snitt"));
+  add("div","metrics",x.signals+" signaler · "+x.fills+" simulerade köp · "+x.ambiguous+" oklara köpdagar");
+  add("div","metrics",x.gaps+" gap avstod · "+x.untouched+" nådde inte limit");
+  if(x.fills) add("div","metrics","Netto plus: "+x.wins_low+(x.wins_low===x.wins_high?"":"–"+x.wins_high)+" av "+x.fills+" köp");
+  node.append(a);
+ }
+}
+async function poll(){
+ let n=++request;
+ try{
+  const fee=el("fee").value;
+  const r=await fetch("/api/klar-ema20?fee_pct="+encodeURIComponent(fee===""?"0.25":fee)+"&max_price="+el("maxPrice").value,{cache:"no-store"});
+  if(!r.ok)throw Error(r.status===422?"Courtage måste vara 0–5 % per sida.":"Ingen kontakt med testet.");
+  const d=await r.json();if(n!==request)return;info=d;
+  el("status").textContent=names[d.status]+" · "+d.done+"/"+d.total+" symboler · "+d.errors+" hämtningsfel"+(d.error?" · "+d.error:"");
+  el("progress").max=d.total||1;el("progress").value=d.done;
+  el("dates").textContent=d.first?"Signalperiod: "+d.first+" till "+d.last+(d.status==="complete"?"":" (hittills)"):"Ingen signal att visa ännu.";
+  el("coverage").textContent=d.note||"Inga data hämtade ännu.";
+  el("start").disabled=action||["running","complete"].includes(d.status);
+  el("pause").disabled=action||d.status!=="running";
+  el("export").disabled=!d.done;
+  draw();
+ }catch(e){if(n===request)el("status").textContent=e.message;}
+}
+async function act(a){
+ if(action)return;action=true;el("start").disabled=true;el("pause").disabled=true;
+ try{const r=await fetch("/api/klar-ema20/"+a,{method:"POST"});if(!r.ok)throw Error("Kunde inte "+(a==="start"?"starta":"pausa")+" testet.");await r.json();action=false;await poll();}
+ catch(e){action=false;el("status").textContent=e.message;el("start").disabled=false;}
+}
+el("start").onclick=()=>act("start");el("pause").onclick=()=>act("pause");
+el("fee").onchange=poll; el("maxPrice").onchange=poll;
+
+el("export").onclick=async()=>{
+ if(!navigator.canShare){location.href="/api/klar-ema20/export";return;}
+ try{
+  const r=await fetch("/api/klar-ema20/export"); if(!r.ok)throw Error();
+  const file=new File([await r.blob()],"klar-ema20.json",{type:"application/json"});
+  if(navigator.canShare({files:[file]})){await navigator.share({files:[file]});return;}
+ }catch(e){if(e.name==="AbortError")return;}
+ location.href="/api/klar-ema20/export";
+};
+poll();setInterval(poll,5000);
+</script></body></html>
