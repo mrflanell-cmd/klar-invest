@@ -1461,6 +1461,8 @@ from klar_abc_stopptest import install as install_klar_abc_stopptest
 install_klar_abc_stopptest(app, universe, history)
 from klar_harami import install as install_klar_harami
 install_klar_harami(app, universe, history)
+from klar_hammaren import install as install_klar_hammaren
+install_klar_hammaren(app, universe, history)
 
 from klar_flow import install as install_klar_flow
 install_klar_flow(app, universe, history)
