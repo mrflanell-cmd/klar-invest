@@ -1455,6 +1455,8 @@ from klar_abc import install as install_klar_abc
 install_klar_abc(app, universe, history)
 from klar_abc_v2 import install as install_klar_abc_v2
 install_klar_abc_v2(app, universe, history)
+from klar_abc_v3 import install as install_klar_abc_v3
+install_klar_abc_v3(app, universe, history)
 
 from klar_flow import install as install_klar_flow
 install_klar_flow(app, universe, history)
