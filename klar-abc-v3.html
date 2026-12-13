@@ -36,7 +36,7 @@ progress{width:100%;height:13px;accent-color:var(--green)} .grid{display:grid;gr
 <label><input id="inclusive" type="checkbox">Stängning exakt vid stopp räknas</label>
 </div>
 <p class="muted">0,25 % är ett räkneexempel. Ingen utdelning, spread, minimicourtage eller orderkö ingår. Gapöppningar vid eller under stoppnivån hoppas över; en redan aktiv köp-limit kan däremot fyllas. R utgår från planerad limit minus stoppnivå.</p>
-<div class="controls"><label>Visa <select id="group"><option value="matris">2 × 2 · båda L3 öppnar under</option><option value="l2" selected>Alla · L2-grupper</option><option value="abc">A / B / C per L2-grupp</option></select></label><label><input id="sma" type="checkbox">Endast L3 under SMA20 / över SMA50</label></div><div class="controls"><label>Period <select id="period"><option value="all">Alla signaler</option><option value="holdout">Senare kontroll · från 2025-01-01</option><option value="dev">Tidig period · före 2025-01-01</option></select></label></div>
+<div class="controls"><label>Aktiekurs <select id="maxPrice"><option value="1000" selected>7–1 000 kr</option><option value="250">10–250 kr</option></select></label><label>Visa <select id="group"><option value="matris">2 × 2 · båda L3 öppnar under</option><option value="l2" selected>Alla · L2-grupper</option><option value="abc">A / B / C per L2-grupp</option></select></label><label><input id="sma" type="checkbox">Endast L3 under SMA20 / över SMA50</label></div><div class="controls"><label>Period <select id="period"><option value="all">Alla signaler</option><option value="holdout">Senare kontroll · från 2025-01-01</option><option value="dev">Tidig period · före 2025-01-01</option></select></label></div>
 </section>
 <h2>Resultat per variant</h2>
 <p class="muted">Intervall = sämre till bättre utfall av de två möjliga köpdagarna. Den tidiga perioden utelämnar affärer vars möjliga innehav korsar brytdatumet. Den senare perioden är en känslighetskontroll, inte färsk data efter hypotesvalet.</p>
@@ -66,7 +66,7 @@ async function poll(){
  let n=++request;
  try{
   const fee=el("fee").value;
-  const r=await fetch("/api/klar-abc-v3?fee_pct="+encodeURIComponent(fee===""?"0.25":fee)+"&inclusive="+el("inclusive").checked+"&sma_only="+el("sma").checked,{cache:"no-store"});
+  const r=await fetch("/api/klar-abc-v3?fee_pct="+encodeURIComponent(fee===""?"0.25":fee)+"&inclusive="+el("inclusive").checked+"&sma_only="+el("sma").checked+"&max_price="+el("maxPrice").value,{cache:"no-store"});
   if(!r.ok)throw Error(r.status===422?"Courtage måste vara 0–5 % per sida.":"Ingen kontakt med testet.");
   const d=await r.json();if(n!==request)return;info=d;
   el("status").textContent=names[d.status]+" · "+d.done+"/"+d.total+" symboler · "+d.errors+" hämtningsfel"+(d.error?" · "+d.error:"");
@@ -85,13 +85,13 @@ async function act(a){
  catch(e){action=false;el("status").textContent=e.message;el("start").disabled=false;}
 }
 el("start").onclick=()=>act("start");el("pause").onclick=()=>act("pause");el("period").onchange=el("group").onchange=draw;
-el("fee").onchange=el("inclusive").onchange=el("sma").onchange=poll;
+el("fee").onchange=el("inclusive").onchange=el("sma").onchange=el("maxPrice").onchange=poll;
 
 el("export").onclick=async()=>{
  if(!navigator.canShare){location.href="/api/klar-abc-v3/export";return;}
  try{
   const r=await fetch("/api/klar-abc-v3/export"); if(!r.ok)throw Error();
-  const file=new File([await r.blob()],"klar-abc-v3-green.json",{type:"application/json"});
+  const file=new File([await r.blob()],"klar-abc-v3-green-7-1000.json",{type:"application/json"});
   if(navigator.canShare({files:[file]})){await navigator.share({files:[file]});return;}
  }catch(e){if(e.name==="AbortError")return;}
  location.href="/api/klar-abc-v3/export";

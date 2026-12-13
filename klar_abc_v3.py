@@ -19,7 +19,7 @@ def study(bars):
     for j in range(50, len(bars)-DAYS):
         a,b,c = bars[j-3:j]
         e,s = a["open"],a["close"]
-        if not (10 <= e <= 250 and s < e and b["open"] < s
+        if not (7 <= e <= 1000 and s < e and b["open"] < s
                 and s < b["close"] <= e and c["close"] > max(e, c["open"])):
             continue
         abc = ("A" if c["open"] < e else "B" if c["low"] <= e else "C") if c["close"] > a["high"] else "Grund enbart"
@@ -86,7 +86,7 @@ def summary(rows, mode, fee, sma_only=False):
 
 
 def install(app, universe, history):
-    path=Path(os.environ.get("ABC_V3_GREEN_STATE_PATH","/tmp/klar-abc-v3-green.json"))
+    path=Path(os.environ.get("ABC_V3_GREEN_7_1000_STATE_PATH","/tmp/klar-abc-v3-green-7-1000.json"))
     lock=threading.Lock()
     empty=dict(status="idle", done=[], rows=[], errors=[], total=0, note="", error=None, symbols={})
     try:
@@ -153,21 +153,23 @@ def install(app, universe, history):
             return {"status":job["status"]}
 
     @app.get("/api/klar-abc-v3")
-    def abc_v3_stats(fee_pct:float=.25, inclusive:bool=False, sma_only:bool=False):
+    def abc_v3_stats(fee_pct:float=.25, inclusive:bool=False, sma_only:bool=False, max_price:int=1000):
+        if max_price not in (250,1000):
+            return JSONResponse({"error":"Välj högst 250 eller 1 000 kr."},status_code=422)
         if not math.isfinite(fee_pct) or not 0 <= fee_pct <= 5:
             return JSONResponse({"error":"Courtage måste vara 0–5 % per sida."},status_code=422)
         mode="inclusive" if inclusive else "strict"
         with lock:
-            rows=job["rows"][:]
+            rows=[x for x in job["rows"] if (10 if max_price==250 else 7)<=x["limit"]<=max_price]
             info={k:job[k] for k in ("status","total","note","error")}
             info.update(done=len(job["done"]),errors=len(job["errors"]))
-        return dict(**info, holdout=HOLDOUT, first=min((x["date"] for x in rows),default=None),
+        return dict(**info, max_price=max_price, min_price=10 if max_price==250 else 7, holdout=HOLDOUT, first=min((x["date"] for x in rows),default=None),
                     last=max((x["date"] for x in rows),default=None), groups=summary(rows,mode,fee_pct/100,sma_only))
 
     @app.get("/api/klar-abc-v3/export")
     def abc_v3_export():
         with lock:
             job_out={k:job[k] for k in ("status","done","total","note","rows","errors","error")}
-            data=json.dumps(dict(version="3-green-1",l3_rule="Close > both L3 open and L1 open",holdout=HOLDOUT,horizon=DAYS,gap_rule="Skip if day 4 open <= stop",
+            data=json.dumps(dict(version="3-green-7-1000-1",min_price=7,max_price=1000,l3_rule="Close > both L3 open and L1 open",holdout=HOLDOUT,horizon=DAYS,gap_rule="Skip if day 4 open <= stop",
                                  stop_rules=["Close < stop","Close <= stop"],**job_out),ensure_ascii=False,allow_nan=False)
-        return JSONResponse(json.loads(data),headers={"Content-Disposition":"attachment; filename=klar-abc-v3-green.json"})
+        return JSONResponse(json.loads(data),headers={"Content-Disposition":"attachment; filename=klar-abc-v3-green-1000.json"})
