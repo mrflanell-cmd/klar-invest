@@ -1454,3 +1454,6 @@ install_klar_buyday(app, universe, history)
 
 from klar_flow import install as install_klar_flow
 install_klar_flow(app, universe, history)
+
+from klar_bottom import install as install_klar_bottom
+install_klar_bottom(app, universe, history)
