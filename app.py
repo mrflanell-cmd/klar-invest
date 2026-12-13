@@ -1465,6 +1465,8 @@ from klar_hammaren import install as install_klar_hammaren
 install_klar_hammaren(app, universe, history)
 from klar_ema20 import install as install_klar_ema20
 install_klar_ema20(app, universe, history)
+from klar_utbrott20 import install as install_klar_utbrott20
+install_klar_utbrott20(app, universe, history)
 
 from klar_flow import install as install_klar_flow
 install_klar_flow(app, universe, history)
