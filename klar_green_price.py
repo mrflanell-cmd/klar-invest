@@ -7,7 +7,8 @@ from pathlib import Path
 
 EPS = 1e-5
 FIRST, LAST = "2022-01-01", "2026-11-30"
-VARIANTS = ("red", "close", "wick", "confirm_low", "confirm_open")
+ENTRIES = ("red", "close", "wick", "confirm_low", "confirm_open")
+VARIANTS = tuple(k+s for s in ("", "_l2sl") for k in ENTRIES)
 FEES = (0, .25, .35)
 
 
@@ -49,7 +50,7 @@ def compare(path):
     for symbol, bars, div in usable:
         for i in range(2, len(bars)):
             _, o1, _, _, c1 = bars[i-2]
-            _, o2, h2, _, c2 = bars[i-1]
+            _, o2, h2, l2, c2 = bars[i-1]
             date, o3, _, l3, c3 = bars[i]
             if not (FIRST <= date <= LAST and 7 <= o1 <= 1000 and c1 < o1-EPS
                     and o2 < c1-EPS and c1+EPS < c2 <= o1+EPS
@@ -60,10 +61,12 @@ def compare(path):
                 missing += 1
                 continue
             results = {}
-            for key, limit in zip(VARIANTS, (o1, c2, h2, l3, o3)):
-                invalid_counts[key] += int(limit <= c1 + EPS)
-                results[key] = [buy_and_exit(bars, div, i+1, limit, c1, optimistic)
-                                for optimistic in (False, True)]
+            for suffix, stop in (("", c1), ("_l2sl", l2)):
+                for entry, limit in zip(ENTRIES, (o1, c2, h2, l3, o3)):
+                    key = entry + suffix
+                    invalid_counts[key] += int(limit <= stop + EPS)
+                    results[key] = [buy_and_exit(bars, div, i+1, limit, stop, optimistic)
+                                    for optimistic in (False, True)]
             signal_rows.append((date, results))
     periods = {"all": signal_rows, **{str(y):[r for r in signal_rows if r[0].startswith(str(y))]
                                       for y in range(2022, 2027)},
@@ -91,4 +94,5 @@ def compare(path):
 
 if __name__ == "__main__":
     print(json.dumps(compare(sys.argv[1]), separators=(",", ":"), allow_nan=False))
+
 
