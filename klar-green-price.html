@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="sv"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Klar Klick · Grönt köp | Klar Invest</title>
+<style>
+:root{color-scheme:dark;--bg:#0e1511;--panel:#17231b;--line:#354b3c;--text:#f2f7f3;--dim:#b3c6b8;--green:#9ee3af;--red:#ffab9d}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,sans-serif}
+main{width:min(100%,1040px);margin:auto;padding:28px 18px 60px}a{color:var(--green)}h1{font-size:clamp(2rem,7vw,3.8rem);line-height:1.04;margin:.25em 0}h2{font-size:1.22rem;margin:0}h3{margin:0}
+.eyebrow{letter-spacing:.13em;color:var(--green);font-weight:750}.muted{color:var(--dim)}.panel,article{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:17px;margin-top:12px}
+.controls{display:flex;flex-wrap:wrap;gap:12px;align-items:end}label{display:grid;gap:4px}select,button{font:inherit;border:1px solid var(--line);border-radius:9px;color:var(--text);background:#263b2d;padding:10px;min-height:44px}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.value{font-size:1.3rem;font-weight:750;font-variant-numeric:tabular-nums;margin:10px 0 0}.plus{color:var(--green)}.minus{color:var(--red)}dl{margin:12px 0 0}dt{color:var(--dim)}dd{margin:0 0 8px}summary{cursor:pointer}.steps{font-weight:650}.hint{margin:.5em 0 0}
+@media(max-width:740px){.grid{grid-template-columns:1fr}main{padding-top:18px}}
+</style></head>
+<body><main>
+<a href="/">← Klar Invest</a>
+<p class="eyebrow">BACKTEST · KLAR KLICK</p><h1>Grönt köp</h1>
+<p class="steps">🔴 Rött → 🟢 Grönt → 🟢 Bekräftelse → Limit dag 4</p>
+<p>Samma signal. Samma stopp. Tre köppriser.</p>
+<section class="panel"><div class="controls">
+<label>Signalperiod <select id="period"><option value="all">2022–november 2026</option><option value="2026">Januari–november 2026</option><option value="nov">November 2026</option><option>2025</option><option>2024</option><option>2023</option><option>2022</option></select></label>
+<label>Courtage per sida <select id="fee"><option value="0">0 %</option><option value="0.25" selected>0,25 %</option><option value="0.35">0,35 %</option></select></label>
+<label>Köpdag med oklar ordning <select id="order"><option value="0">Räkna inte TP den dagen</option><option value="1">Räkna TP den dagen</option></select></label>
+</div><p id="status" class="muted hint" role="status">Läser historiska resultat…</p></section>
+<div id="results" class="grid" aria-live="polite"></div>
+<section class="panel"><h2>Så räknar vi</h2>
+<p>Rött L1. Grönt L2 öppnar under L1:s stängning och stänger inne i kroppen, även exakt på L1:s öppning. Grönt L3 stänger över L1:s öppning. Ingen SMA. Limit gäller endast nästa börsdag.</p>
+<p><strong>SL:</strong> L1:s stängning. En dagsstängning under nivån ger sälj nästa öppning. <strong>TP:</strong> 2R från planerad köp-limit, kan träffas intradag efter köpet. En öppning under limiten ger köp till öppningskurs i modellen, även om öppningen är under stoppet. Vid icke-noll courtage räknas minst 1 kr per sida.</p>
+<p>Högst 2 500 kr köpesumma och 150 kr planerad prisrisk per affär, hela aktier. Stoppgap kan ge större faktisk förlust. Affärerna räknas separat, utan gemensam kapitalgräns. Utdelningar räknas för innehav som köpts före ex-dagen. Oavslutade affärer ingår inte i realiserat netto.</p>
+<p>När köpdagen når både limit och mål efter en öppning över limiten, och stänger under målet, avslöjar dagsljuset inte vad som hände först. Välj mellan två scenarier för de dagarna. Det är inte ett konfidensintervall eller verkliga avslut. Orderköer, spread och historiska avnoteringar är inte modellerade.</p>
+<p id="source" class="muted"></p><a href="/api/klar-green-price">Visa resultatunderlaget (JSON)</a></section>
+<section class="panel"><h2>Exempel: NOBA</h2>
+<p>Röd öppning 101,20 kr → TP 109,00 kr. Grön stängning 99,70 kr → TP 104,50 kr. Samma stopp på 97,30 kr. Det är ett räkneexempel, inte facit för ditt riktiga köp.</p></section>
+</main><script>
+const el=(id)=>document.getElementById(id);
+const fmt=new Intl.NumberFormat('sv-SE',{maximumFractionDigits:0});
+const money=n=>n==null?'—':(n>0?'+':'')+fmt.format(n)+' kr';
+const labels=[['red','🔴 Röda öppningen','Original'],['close','🟢 Gröna stängningen','L2 stängning'],['wick','🟢 Gröna övre veken','L2 högsta']];
+function add(parent,tag,value,cls=''){const e=document.createElement(tag);e.className=cls;e.textContent=value;parent.append(e);return e}
+fetch('/api/klar-green-price').then(r=>{if(!r.ok)throw Error();return r.json()}).then(data=>{
+ function draw(){
+  const p=data.periods[el('period').value],mode=Number(el('order').value), group=p.results[el('fee').value];
+  el('status').textContent=fmt.format(p.signals)+' identiska signaler i jämförelsen';
+  const container=el('results');container.replaceChildren();
+  for(const [key,name,detail] of labels){
+   const d=group[key][mode],card=document.createElement('article');
+   add(card,'h3',name);add(card,'div',detail,'muted');
+   add(card,'div',money(d.net),'value '+(d.net>=0?'plus':'minus'));
+   add(card,'div','Realiserat netto i valt scenario','muted');
+   const dl=add(card,'dl','');
+   for(const [k,v] of [['Simulerade köp',fmt.format(d.filled)+' av '+fmt.format(p.signals)],['Vinster / förluster',fmt.format(d.wins)+' / '+fmt.format(d.losses)],['Snittvinst / snittförlust',money(d.avgWin)+' / '+money(d.avgLoss)],['Oklara köpdagar / öppna affärer',fmt.format(d.ambiguous)+' / '+fmt.format(d.open)]]){
+    add(dl,'dt',k);add(dl,'dd',v);
+   }
+   container.append(card);
+  }
+ }
+ for(const id of ['period','fee','order'])el(id).addEventListener('change',draw);
+ el('source').textContent='Färdig historisk körning, inte live. Yahoo Finance dagsljus till '+data.dataThrough+'. Data för '+data.usable+' av '+data.universe+' symboler i urvalet. '+data.missing+' signaler utelämnade där data saknades för nästa börsdag.';
+ draw();
+}).catch(()=>{el('status').textContent='Kunde inte läsa resultatet. Prova att ladda om sidan.'});
+</script></body></html>

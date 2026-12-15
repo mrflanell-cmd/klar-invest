@@ -1480,3 +1480,14 @@ install_klar_flow(app, universe, history)
 
 from klar_bottom import install as install_klar_bottom
 install_klar_bottom(app, universe, history)
+
+
+@app.get("/klar-green-price", response_class=HTMLResponse)
+def klar_green_price_page():
+    return Path(__file__).with_name("klar-green-price.html").read_text(encoding="utf-8")
+
+
+@app.get("/api/klar-green-price")
+def klar_green_price_results():
+    return FileResponse(Path(__file__).with_name("klar-green-price-results.json"),
+                        media_type="application/json")
