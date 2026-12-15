@@ -7,14 +7,14 @@ from pathlib import Path
 
 EPS = 1e-5
 FIRST, LAST = "2022-01-01", "2026-11-30"
-VARIANTS = ("red", "close", "wick")
+VARIANTS = ("red", "close", "wick", "confirm_low", "confirm_open")
 FEES = (0, .25, .35)
 
 
 def buy_and_exit(bars, dividends, day, limit, stop, optimistic=False):
     """Return one simulated round trip, or an open mark at the data cutoff."""
     date, opening, high, low, close = bars[day]
-    if low > limit + EPS:
+    if limit <= stop + EPS or low > limit + EPS:
         return None
     qty = min(math.floor(2500 / limit + EPS), math.floor(150 / (limit-stop) + EPS))
     if qty < 1:
@@ -45,11 +45,12 @@ def compare(path):
     calendar = sorted({b[0] for _, bars, _ in usable for b in bars})
     signal_rows = []
     missing = 0
+    invalid_counts = {k:0 for k in VARIANTS}
     for symbol, bars, div in usable:
         for i in range(2, len(bars)):
             _, o1, _, _, c1 = bars[i-2]
             _, o2, h2, _, c2 = bars[i-1]
-            date, o3, _, _, c3 = bars[i]
+            date, o3, _, l3, c3 = bars[i]
             if not (FIRST <= date <= LAST and 7 <= o1 <= 1000 and c1 < o1-EPS
                     and o2 < c1-EPS and c1+EPS < c2 <= o1+EPS
                     and c3 > max(o3, o1)+EPS):
@@ -59,7 +60,8 @@ def compare(path):
                 missing += 1
                 continue
             results = {}
-            for key, limit in zip(VARIANTS, (o1, c2, h2)):
+            for key, limit in zip(VARIANTS, (o1, c2, h2, l3, o3)):
+                invalid_counts[key] += int(limit <= c1 + EPS)
                 results[key] = [buy_and_exit(bars, div, i+1, limit, c1, optimistic)
                                 for optimistic in (False, True)]
             signal_rows.append((date, results))
@@ -80,7 +82,7 @@ def compare(path):
                     avgWin=round(sum(wins)/len(wins),2) if wins else None,
                     avgLoss=round(sum(losses)/len(losses),2) if losses else None)
     return dict(first=FIRST,last=LAST,dataThrough=calendar[-1],universe=len(raw),
-                usable=len(usable),missing=missing,periods={
+                usable=len(usable),missing=missing,invalid_counts=invalid_counts,periods={
         p:dict(signals=len(rows),results={
             str(fee):{k:[summary([r[1][k][e] for r in rows],fee)
                          for e in (0,1)] for k in VARIANTS}
@@ -89,3 +91,4 @@ def compare(path):
 
 if __name__ == "__main__":
     print(json.dumps(compare(sys.argv[1]), separators=(",", ":"), allow_nan=False))
+

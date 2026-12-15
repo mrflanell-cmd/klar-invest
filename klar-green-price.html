@@ -13,7 +13,7 @@ main{width:min(100%,1040px);margin:auto;padding:28px 18px 60px}a{color:var(--gre
 <a href="/">← Klar Invest</a>
 <p class="eyebrow">BACKTEST · KLAR KLICK</p><h1>Grönt köp</h1>
 <p class="steps">🔴 Rött → 🟢 Grönt → 🟢 Bekräftelse → Limit dag 4</p>
-<p>Samma signal. Samma stopp. Tre köppriser.</p>
+<p>Samma signal. Samma stopp. Fem köppriser.</p>
 <section class="panel"><div class="controls">
 <label>Signalperiod <select id="period"><option value="all">2022–november 2026</option><option value="2026">Januari–november 2026</option><option value="nov">November 2026</option><option>2025</option><option>2024</option><option>2023</option><option>2022</option></select></label>
 <label>Courtage per sida <select id="fee"><option value="0">0 %</option><option value="0.25" selected>0,25 %</option><option value="0.35">0,35 %</option></select></label>
@@ -21,7 +21,7 @@ main{width:min(100%,1040px);margin:auto;padding:28px 18px 60px}a{color:var(--gre
 </div><p id="status" class="muted hint" role="status">Läser historiska resultat…</p></section>
 <div id="results" class="grid" aria-live="polite"></div>
 <section class="panel"><h2>Så räknar vi</h2>
-<p>Rött L1. Grönt L2 öppnar under L1:s stängning och stänger inne i kroppen, även exakt på L1:s öppning. Grönt L3 stänger över L1:s öppning. Ingen SMA. Limit gäller endast nästa börsdag.</p>
+<p>Rött L1. Grönt L2 öppnar under L1:s stängning och stänger inne i kroppen, även exakt på L1:s öppning. Grönt L3 stänger över L1:s öppning. Ingen SMA. Limit gäller endast nästa börsdag. Om köpnivån ligger på eller under stoppet räknas inget köp eftersom 2R inte kan sättas.</p>
 <p><strong>SL:</strong> L1:s stängning. En dagsstängning under nivån ger sälj nästa öppning. <strong>TP:</strong> 2R från planerad köp-limit, kan träffas intradag efter köpet. En öppning under limiten ger köp till öppningskurs i modellen, även om öppningen är under stoppet. Vid icke-noll courtage räknas minst 1 kr per sida.</p>
 <p>Högst 2 500 kr köpesumma och 150 kr planerad prisrisk per affär, hela aktier. Stoppgap kan ge större faktisk förlust. Affärerna räknas separat, utan gemensam kapitalgräns. Utdelningar räknas för innehav som köpts före ex-dagen. Oavslutade affärer ingår inte i realiserat netto.</p>
 <p>När köpdagen når både limit och mål efter en öppning över limiten, och stänger under målet, avslöjar dagsljuset inte vad som hände först. Välj mellan två scenarier för de dagarna. Det är inte ett konfidensintervall eller verkliga avslut. Orderköer, spread och historiska avnoteringar är inte modellerade.</p>
@@ -32,7 +32,7 @@ main{width:min(100%,1040px);margin:auto;padding:28px 18px 60px}a{color:var(--gre
 const el=(id)=>document.getElementById(id);
 const fmt=new Intl.NumberFormat('sv-SE',{maximumFractionDigits:0});
 const money=n=>n==null?'—':(n>0?'+':'')+fmt.format(n)+' kr';
-const labels=[['red','🔴 Röda öppningen','Original'],['close','🟢 Gröna stängningen','L2 stängning'],['wick','🟢 Gröna övre veken','L2 högsta']];
+const labels=[['red','🔴 Röda öppningen','Original'],['close','🟢 Gröna stängningen','L2 stängning'],['wick','🟢 Gröna övre veken','L2 högsta'],['confirm_low','🟢 Bekräftelseljusets lägsta','L3 nedre veke'],['confirm_open','🟢 Bekräftelseljusets öppning','L3 öppning']];
 function add(parent,tag,value,cls=''){const e=document.createElement(tag);e.className=cls;e.textContent=value;parent.append(e);return e}
 fetch('/api/klar-green-price').then(r=>{if(!r.ok)throw Error();return r.json()}).then(data=>{
  function draw(){
@@ -56,3 +56,4 @@ fetch('/api/klar-green-price').then(r=>{if(!r.ok)throw Error();return r.json()})
  draw();
 }).catch(()=>{el('status').textContent='Kunde inte läsa resultatet. Prova att ladda om sidan.'});
 </script></body></html>
+
