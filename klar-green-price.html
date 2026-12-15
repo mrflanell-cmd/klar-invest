@@ -11,11 +11,11 @@ main{width:min(100%,1040px);margin:auto;padding:28px 18px 60px}a{color:var(--gre
 </style></head>
 <body><main>
 <a href="/">← Klar Invest</a>
-<p class="eyebrow">BACKTEST · KLAR KLICK</p><h1>Grönt köp</h1>
+<p class="eyebrow">BACKTEST · KLAR KLICK</p><h1 id="page-title">Grönt köp</h1>
 <p class="steps">🔴 Rött → 🟢 Grönt → 🟢 Bekräftelse → Limit dag 4</p>
-<p>Samma signal. Fem köppriser. Två stopp.</p>
+<p id="subtitle">Samma signal. Fem köppriser. Två stopp.</p><p><a id="comparison-link" href="?setup=l2-wicks">Öppna separat test: Gröna vekarna</a></p>
 <section class="panel"><div class="controls">
-<label>Stoppnivå <select id="stop"><option value="">L1 · röd stängning</option><option value="_l2sl" selected>L2 · nedre veke</option></select></label>
+<label id="stop-control">Stoppnivå <select id="stop"><option value="">L1 · röd stängning</option><option value="_l2sl" selected>L2 · nedre veke</option></select></label>
 <label>Signalperiod <select id="period"><option value="all">2022–november 2026</option><option value="2026">Januari–november 2026</option><option value="nov">November 2026</option><option>2025</option><option>2024</option><option>2023</option><option>2022</option></select></label>
 <label>Courtage per sida <select id="fee"><option value="0">0 %</option><option value="0.25" selected>0,25 %</option><option value="0.35">0,35 %</option></select></label>
 <label>Köpdag med oklar ordning <select id="order"><option value="0">Räkna inte TP den dagen</option><option value="1">Räkna TP den dagen</option></select></label>
@@ -31,6 +31,18 @@ main{width:min(100%,1040px);margin:auto;padding:28px 18px 60px}a{color:var(--gre
 <p>Röd öppning 101,20 kr → TP 109,00 kr. Grön stängning 99,70 kr → TP 104,50 kr. Samma stopp på 97,30 kr. Det är ett räkneexempel, inte facit för ditt riktiga köp.</p></section>
 </main><script>
 const el=(id)=>document.getElementById(id);
+const solo=new URLSearchParams(location.search).get('setup')==='l2-wicks';
+if(solo){
+ document.title='Klar Klick · Gröna vekarna | Klar Invest';
+ el('page-title').textContent='Gröna vekarna';
+ el('subtitle').textContent='Köp vid L2:s högsta. SL vid L2:s lägsta. Mål 2R från köpgränsen.';
+ el('comparison-link').textContent='← Jämför alla varianter';
+ el('comparison-link').href='/klar-green-price';
+ el('stop-control').hidden=true;
+ el('stop-control').style.display='none';
+ el('stop').value='_l2sl';
+ el('fee').value='0';
+}
 const fmt=new Intl.NumberFormat('sv-SE',{maximumFractionDigits:0});
 const money=n=>n==null?'—':(n>0?'+':'')+fmt.format(n)+' kr';
 const labels=[['red','🔴 Röda öppningen','Original'],['close','🟢 Gröna stängningen','L2 stängning'],['wick','🟢 Gröna övre veken','L2 högsta'],['confirm_low','🟢 Bekräftelseljusets lägsta','L3 nedre veke'],['confirm_open','🟢 Bekräftelseljusets öppning','L3 öppning']];
@@ -40,9 +52,9 @@ fetch('/api/klar-green-price').then(r=>{if(!r.ok)throw Error();return r.json()})
   const p=data.periods[el('period').value],mode=Number(el('order').value), group=p.results[el('fee').value];
   el('status').textContent=fmt.format(p.signals)+' identiska signaler i jämförelsen';
   const container=el('results');container.replaceChildren();
-  for(const [key,name,detail] of labels){
+  for(const [key,name,detail] of (solo?labels.filter(v=>v[0]==='wick'):labels)){
    const d=group[key+el('stop').value][mode],card=document.createElement('article');
-   add(card,'h3',name);add(card,'div',detail,'muted');
+   add(card,'h3',name);add(card,'div',solo?'SL: L2:s nedre veke · TP: 2R':detail,'muted');
    add(card,'div',money(d.net),'value '+(d.net>=0?'plus':'minus'));
    add(card,'div','Realiserat netto i valt scenario','muted');
    const dl=add(card,'dl','');
