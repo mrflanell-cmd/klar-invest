@@ -165,7 +165,9 @@ def install(app,universe,history):
                 if not items:raise ValueError('Ingen verifierad svensk lista')
                 with lock:job.update(items=items,total=len(items),note=note);save()
             def fetch(item):
-                bars=history(item,'SE','10y')
+                # The existing loader caches every long history; bypass its LRU for this bulk job.
+                raw_loader=getattr(history.__globals__.get('_history_cached'),'__wrapped__',None)
+                bars=raw_loader(item['symbol'],'SE','10y',None) if raw_loader else history(item,'SE','10y')
                 return list(partition(bars,item['symbol'],item['exchange'])),len(bars)>=226
             todo=[x for x in job['items'] if x['symbol'] not in set(job['done'])]
             with lock:job.update(phase='Hämtar tio års data',stage_total=0)
