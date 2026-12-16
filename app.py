@@ -291,7 +291,8 @@ def _history_cached(symbol,market,period,session):
             continue
         if date>now.date() or (date==now.date() and now.time()<close_time):
             continue
-        bars.append({"date":str(date),"open":o,"high":h,"low":l,"close":c})
+        volume = (quote.get("volume") or [None] * len(d.get("timestamp", [])))[ix]
+        bars.append({"date":str(date),"open":o,"high":h,"low":l,"close":c,"volume":volume})
     if len(bars)<3:raise ValueError("Otillräckliga dagskurser")
     return bars
 
@@ -1491,3 +1492,8 @@ def klar_green_price_page():
 def klar_green_price_results():
     return FileResponse(Path(__file__).with_name("klar-green-price-results.json"),
                         media_type="application/json")
+
+
+# Isolated daily RGG optimization lab.
+from klar_rgg_lab import install as install_klar_rgg_lab
+install_klar_rgg_lab(app, universe, history)
