@@ -153,6 +153,10 @@ def install(app,universe,history):
     file=root/'state.json'; lock=threading.RLock(); thread=None
     try:job=json.loads(file.read_text())
     except (OSError,ValueError):job=dict(status='idle',phase='Klar att starta',done=[],total=0,usable=0,errors=[],signals=0)
+    if job['status']=='idle':
+        try:
+            snapshot=json.loads(Path(__file__).with_name('klar-rgg-high2-snapshot.json').read_text());cov=snapshot['coverage'];job.update(cov,status='complete',phase='Sparad sammanfattning',result=snapshot['result'],signals=sum(snapshot['result']['signals'].values()),snapshot=True)
+        except (OSError,ValueError,KeyError):pass
     if job['status']=='running':job['status']='paused'
     def save():
         tmp=root/'state.tmp';tmp.write_text(json.dumps(job,ensure_ascii=False,allow_nan=False));tmp.replace(file)

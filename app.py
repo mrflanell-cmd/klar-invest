@@ -1501,3 +1501,7 @@ install_klar_rgg_lab(app, universe, history)
 # Separate RGG High 2.0 research engine; existing strategies unchanged.
 from klar_rgg_high2 import install as install_rgg_high2
 install_rgg_high2(app, universe, history)
+
+# COLOR LAB is independent of every existing strategy.
+from klar_color_lab import install as install_color_lab
+install_color_lab(app, history)
