@@ -1497,3 +1497,7 @@ def klar_green_price_results():
 # Isolated daily RGG optimization lab.
 from klar_rgg_lab import install as install_klar_rgg_lab
 install_klar_rgg_lab(app, universe, history)
+
+# Separate RGG High 2.0 research engine; existing strategies unchanged.
+from klar_rgg_high2 import install as install_rgg_high2
+install_rgg_high2(app, universe, history)
