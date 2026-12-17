@@ -1,5 +1,5 @@
 """KLAR RGG Entry Lab: isolated historical replay (no live orders)."""
-import json, math, threading, time
+import json, math, threading, time, hashlib
 from pathlib import Path
 from statistics import mean
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -36,14 +36,14 @@ def signal_rows(bars,symbol):
         rows.append([c["date"],symbol,[o1,h2,(o1+c1)/2,c2],[l2,c1],[[x["date"],*v(x)] for x in fs]])
     return rows,censored
 
-def simulate(row,ei,si,slip=SLIP):
+def simulate(row,ei,si,slip=SLIP,rr=2):
     date,symbol,entries,stops,fs=row
     limit,stop=entries[ei],stops[si]
     if not (10<=limit<=250 and 0<stop<limit):return None
     qty=int(POSITION/limit)
     if not qty:return None
     reserved=qty*limit+fee(qty*limit)
-    target=limit+2*(limit-stop)
+    target=limit+rr*(limit-stop)
     order=dict(symbol=symbol,signal=date,limit=limit,stop=stop,target=target,qty=qty,reserved=reserved,filled=False,end=fs[WAIT-1][0])
     # Opening price improvement; a mere intraday touch is not sufficient to assume fill.
     j=next((k for k,x in enumerate(fs[:WAIT]) if x[1]<=limit or x[3]<limit),None)
@@ -64,7 +64,7 @@ def simulate(row,ei,si,slip=SLIP):
     pnl=got-paid-fee(paid)-fee(got)
     return dict(order,filled=True,end=fs[end][0],entry_date=fs[j][0],entry=fill,exit=price,pnl=pnl,reason=reason,gap=gap,entry_gap=fill<=stop,days=end-j+1)
 
-def portfolio(rows,ei,si,slip=SLIP):
+def portfolio(rows,ei,si,slip=SLIP,rr=2):
     cash=CAPITAL; pending=[]; closed=[]; placed=expired=blocked=invalid=0
     def settle(through):
         nonlocal pending,cash,expired
@@ -83,7 +83,7 @@ def portfolio(rows,ei,si,slip=SLIP):
         # Decide before looking at OHLC after signal close. Reserve a slot and all cash.
         if len(pending)>=SLOTS or cash<reserved or any(t["symbol"]==sym for t in pending):
             blocked+=1;continue
-        t=simulate(row,ei,si,slip)
+        t=simulate(row,ei,si,slip,rr)
         pending.append(t);cash-=reserved;placed+=1
     settle("9999-12-31")
     p=[t["pnl"] for t in closed];w=[x for x in p if x>0];l=[x for x in p if x<0]
@@ -120,11 +120,17 @@ def selftest():
     bars += [dict(zip(("date","open","high","low","close"),x)) for x in fs]
     rows,_=signal_rows(bars,"TEST")
     assert rows[0][2]==[100,99,97.5,98] and rows[0][3]==[93,95]
-    return "7 checks passed"
+    fs[1][1:]=[100,106,99,104]
+    t1=simulate(row,0,0,rr=1)
+    t2=simulate(row,0,0,rr=2)
+    assert t1["target"]==105 and t1["exit"]==105 and t1["end"]==fs[1][0]
+    assert t2["target"]==110 and t2["end"]>t1["end"]
+    assert portfolio([row],0,0,rr=1)["net"]==round(t1["pnl"],2)
+    return "10 checks passed"
 
 def install(app,history):
     root=Path("/tmp/klar-rgg-entry-v1");root.mkdir(exist_ok=True)
-    state=root/"result.json"
+    state=root/"result-rr-comparison.json"
     symbols=sorted(set(json.loads((ROOT/"klar-color-universe.json").read_text())))
     lock=threading.RLock();thread=None
     try:job=json.loads(state.read_text())
@@ -135,7 +141,7 @@ def install(app,history):
     def worker():
         allrows=[]
         try:
-            print("RGG_ENTRY_SELFTEST "+selftest(),flush=True)
+            print("RGG_RR_SELFTEST "+selftest(),flush=True)
             def fetch(sym):
                 path=root/(sym+".json")
                 if path.exists():return json.loads(path.read_text())
@@ -158,24 +164,29 @@ def install(app,history):
                         except Exception as e:
                             with lock:job["errors"].append(sym+": "+str(e)[:150])
                         with lock:job["done"]+=1
-                if i%60==0:print("RGG_ENTRY_PROGRESS "+str(job["done"])+"/"+str(len(symbols))+" usable="+str(job["usable"]),flush=True)
+                if i%60==0:print("RGG_RR_PROGRESS "+str(job["done"])+"/"+str(len(symbols))+" usable="+str(job["usable"]),flush=True)
             if not allrows:raise ValueError("Inga verifierade RGG-signaler i hämtad historik")
             allrows.sort(key=lambda r:(r[0],r[1]))
             parts={"all":allrows,"dev":[r for r in allrows if r[0]<SPLIT and r[4][-1][0]<SPLIT],"check":[r for r in allrows if r[0]>=SPLIT]}
             if not parts["dev"] or not parts["check"]:raise ValueError("Båda delperioder måste ha data")
             out=[]
-            for ei,e in enumerate(ENTRIES):
-                for si,s in enumerate(STOPS):
-                    item=dict(entry=e,stop=s,rr=2)
-                    for key,rows in parts.items():item[key]=portfolio(rows,ei,si)
-                    out.append(item)
-            result=dict(variants=out,first=allrows[0][0],last=allrows[-1][0],cutoff=LAST,split=SPLIT,capital=CAPITAL,position=POSITION,slots=SLOTS,fee=FEE,slip=SLIP,wait=WAIT,hold=HOLD)
+            for rr in (1,2):
+                for ei,e in enumerate(ENTRIES):
+                    for si,s in enumerate(STOPS):
+                        item=dict(entry=e,stop=s,rr=rr)
+                        for key,rows in parts.items():item[key]=portfolio(rows,ei,si,rr=rr)
+                        out.append(item)
+            old=json.loads((ROOT/"klar-rgg-entry-summary-2026-12-17.json").read_text())
+            old_rows={(x["entry"],x["stop"]):x for x in old["results"]}
+            matched=sum(all(summary(x[k])==old_rows[(x["entry"],x["stop"])][k] for k in ("all","check")) for x in out if x["rr"]==2)
+            fingerprint=hashlib.sha256(json.dumps(allrows,separators=(",",":"),ensure_ascii=False).encode()).hexdigest()
+            result=dict(variants=out,baseline_matches=matched,data_fingerprint=fingerprint,first=allrows[0][0],last=allrows[-1][0],cutoff=LAST,split=SPLIT,capital=CAPITAL,position=POSITION,slots=SLOTS,fee=FEE,slip=SLIP,wait=WAIT,hold=HOLD)
             with lock:job.update(status="complete",result=result);save()
-            print("RGG_ENTRY_COMPLETE "+json.dumps({k:job[k] for k in ("done","total","usable","signals","censored")}),flush=True)
-            for x in out:print("RGG_ENTRY_RESULT "+json.dumps(dict(entry=x["entry"],stop=x["stop"],all=summary(x["all"]),check=summary(x["check"])),ensure_ascii=False),flush=True)
+            print("RGG_RR_COMPLETE "+json.dumps({**{k:job[k] for k in ("done","total","usable","signals","censored")},"baseline_matches":matched,"fingerprint":fingerprint}),flush=True)
+            for x in out:print("RGG_RR_RESULT "+json.dumps(dict(entry=x["entry"],stop=x["stop"],rr=x["rr"],all=summary(x["all"]),check=summary(x["check"])),ensure_ascii=False),flush=True)
         except Exception as e:
             with lock:job.update(status="error",error=str(e)[:400]);save()
-            print("RGG_ENTRY_ERROR "+str(e),flush=True)
+            print("RGG_RR_ERROR "+str(e),flush=True)
     def start():
         nonlocal thread
         with lock:
