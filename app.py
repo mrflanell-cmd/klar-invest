@@ -1521,3 +1521,7 @@ def klar_dip_flip_results():
 # Isolated entry/SL comparison, no scanner modifications.
 from klar_rgg_entry import install as install_rgg_entry
 install_rgg_entry(app, history)
+
+# Isolated frozen mathematical L4 forecast study; no existing strategy changes.
+from klar_math_lab import install as install_klar_math_lab
+install_klar_math_lab(app)
