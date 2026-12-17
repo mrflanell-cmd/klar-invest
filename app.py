@@ -1516,3 +1516,8 @@ def klar_dip_flip_lab():
 def klar_dip_flip_results():
     return FileResponse(Path(__file__).with_name("klar-dip-flip-results.json"),
                         media_type="application/json")
+
+
+# Isolated entry/SL comparison, no scanner modifications.
+from klar_rgg_entry import install as install_rgg_entry
+install_rgg_entry(app, history)
