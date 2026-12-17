@@ -3,13 +3,14 @@ import json, math, threading, time, hashlib
 from pathlib import Path
 from statistics import mean
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, FileResponse
 
 ROOT=Path(__file__).parent
 CAPITAL, POSITION, SLOTS=22000,3000,6
 FEE, SLIP=.0025,.0015
 FIRST, LAST, SPLIT="2022-01-03","2026-12-16","2026-01-01"
 WAIT,HOLD=5,20
+DAY_RRS=(1,1.5,1.6,1.7,1.8,1.9,2)
 ENTRIES=("L1 Open","L2 High","L1 mitt","L2 Close")
 STOPS=("L2 Low","L1 Close")
 VARIANTS=[(e,s) for e in ENTRIES for s in STOPS]
@@ -36,7 +37,7 @@ def signal_rows(bars,symbol):
         rows.append([c["date"],symbol,[o1,h2,(o1+c1)/2,c2],[l2,c1],[[x["date"],*v(x)] for x in fs]])
     return rows,censored
 
-def simulate(row,ei,si,slip=SLIP,rr=2):
+def simulate(row,ei,si,slip=SLIP,rr=2,wait=WAIT):
     date,symbol,entries,stops,fs=row
     limit,stop=entries[ei],stops[si]
     if not (10<=limit<=250 and 0<stop<limit):return None
@@ -44,9 +45,9 @@ def simulate(row,ei,si,slip=SLIP,rr=2):
     if not qty:return None
     reserved=qty*limit+fee(qty*limit)
     target=limit+rr*(limit-stop)
-    order=dict(symbol=symbol,signal=date,limit=limit,stop=stop,target=target,qty=qty,reserved=reserved,filled=False,end=fs[WAIT-1][0])
+    order=dict(symbol=symbol,signal=date,limit=limit,stop=stop,target=target,qty=qty,reserved=reserved,filled=False,end=fs[wait-1][0])
     # Opening price improvement; a mere intraday touch is not sufficient to assume fill.
-    j=next((k for k,x in enumerate(fs[:WAIT]) if x[1]<=limit or x[3]<limit),None)
+    j=next((k for k,x in enumerate(fs[:wait]) if x[1]<=limit or x[3]<limit),None)
     if j is None:return order
     fill=min(limit,fs[j][1])
     reason="Tid"; gap=False; end=None
@@ -64,7 +65,7 @@ def simulate(row,ei,si,slip=SLIP,rr=2):
     pnl=got-paid-fee(paid)-fee(got)
     return dict(order,filled=True,end=fs[end][0],entry_date=fs[j][0],entry=fill,exit=price,pnl=pnl,reason=reason,gap=gap,entry_gap=fill<=stop,days=end-j+1)
 
-def portfolio(rows,ei,si,slip=SLIP,rr=2):
+def portfolio(rows,ei,si,slip=SLIP,rr=2,wait=WAIT):
     cash=CAPITAL; pending=[]; closed=[]; placed=expired=blocked=invalid=0
     def settle(through):
         nonlocal pending,cash,expired
@@ -83,7 +84,7 @@ def portfolio(rows,ei,si,slip=SLIP,rr=2):
         # Decide before looking at OHLC after signal close. Reserve a slot and all cash.
         if len(pending)>=SLOTS or cash<reserved or any(t["symbol"]==sym for t in pending):
             blocked+=1;continue
-        t=simulate(row,ei,si,slip,rr)
+        t=simulate(row,ei,si,slip,rr,wait)
         pending.append(t);cash-=reserved;placed+=1
     settle("9999-12-31")
     p=[t["pnl"] for t in closed];w=[x for x in p if x>0];l=[x for x in p if x<0]
@@ -126,11 +127,22 @@ def selftest():
     assert t1["target"]==105 and t1["exit"]==105 and t1["end"]==fs[1][0]
     assert t2["target"]==110 and t2["end"]>t1["end"]
     assert portfolio([row],0,0,rr=1)["net"]==round(t1["pnl"],2)
-    return "10 checks passed"
+    fs[0][1:]=[105,108,101,107]
+    fs[1][1:]=[99,104,98,102]
+    d=simulate(row,0,0,rr=1.5,wait=1)
+    assert not d["filled"] and d["end"]==fs[0][0]
+    assert simulate(row,0,0,rr=1.5,wait=5)["filled"]
+    q=portfolio([row],0,0,rr=1.5,wait=1)
+    assert q["filled"]==0 and q["missed"]==1 and q["net"]==0
+    fs[0][1:]=[99,110,98,99]
+    for rr in DAY_RRS:
+        t=simulate(row,0,0,rr=rr,wait=1)
+        assert t["filled"] and t["entry_date"]==fs[0][0] and abs(t["target"]-(100+rr*5))<1e-8
+    return "Next-day expiry, all seven R targets and previous checks passed"
 
 def install(app,history):
     root=Path("/tmp/klar-rgg-entry-v1");root.mkdir(exist_ok=True)
-    state=root/"result-rr-comparison.json"
+    state=root/"result-nextday-v1.json"
     symbols=sorted(set(json.loads((ROOT/"klar-color-universe.json").read_text())))
     lock=threading.RLock();thread=None
     try:job=json.loads(state.read_text())
@@ -141,7 +153,7 @@ def install(app,history):
     def worker():
         allrows=[]
         try:
-            print("RGG_RR_SELFTEST "+selftest(),flush=True)
+            print("RGG_DAY_SELFTEST "+selftest(),flush=True)
             def fetch(sym):
                 path=root/(sym+".json")
                 if path.exists():return json.loads(path.read_text())
@@ -164,29 +176,39 @@ def install(app,history):
                         except Exception as e:
                             with lock:job["errors"].append(sym+": "+str(e)[:150])
                         with lock:job["done"]+=1
-                if i%60==0:print("RGG_RR_PROGRESS "+str(job["done"])+"/"+str(len(symbols))+" usable="+str(job["usable"]),flush=True)
+                if i%60==0:print("RGG_DAY_PROGRESS "+str(job["done"])+"/"+str(len(symbols))+" usable="+str(job["usable"]),flush=True)
             if not allrows:raise ValueError("Inga verifierade RGG-signaler i hämtad historik")
             allrows.sort(key=lambda r:(r[0],r[1]))
             parts={"all":allrows,"dev":[r for r in allrows if r[0]<SPLIT and r[4][-1][0]<SPLIT],"check":[r for r in allrows if r[0]>=SPLIT]}
             if not parts["dev"] or not parts["check"]:raise ValueError("Båda delperioder måste ha data")
             out=[]
-            for rr in (1,2):
-                for ei,e in enumerate(ENTRIES):
-                    for si,s in enumerate(STOPS):
-                        item=dict(entry=e,stop=s,rr=rr)
-                        for key,rows in parts.items():item[key]=portfolio(rows,ei,si,rr=rr)
-                        out.append(item)
-            old=json.loads((ROOT/"klar-rgg-entry-summary-2026-12-17.json").read_text())
-            old_rows={(x["entry"],x["stop"]):x for x in old["results"]}
-            matched=sum(all(summary(x[k])==old_rows[(x["entry"],x["stop"])][k] for k in ("all","check")) for x in out if x["rr"]==2)
             fingerprint=hashlib.sha256(json.dumps(allrows,separators=(",",":"),ensure_ascii=False).encode()).hexdigest()
-            result=dict(variants=out,baseline_matches=matched,data_fingerprint=fingerprint,first=allrows[0][0],last=allrows[-1][0],cutoff=LAST,split=SPLIT,capital=CAPITAL,position=POSITION,slots=SLOTS,fee=FEE,slip=SLIP,wait=WAIT,hold=HOLD)
+            old=json.loads((ROOT/"klar-rgg-entry-rr-summary-2026-12-17.json").read_text())
+            old_rows={(x["entry"],x["stop"],x["rr"]):x for x in old["results"]}
+            same_data=fingerprint==old["coverage"]["fingerprint"]
+            for wait,rrs in ((1,DAY_RRS),(5,(1,2))):
+                for rr in rrs:
+                    for ei,e in enumerate(ENTRIES):
+                        for si,s in enumerate(STOPS):
+                            item=dict(entry=e,stop=s,rr=rr,wait=wait)
+                            full={**item}
+                            for key,rows in parts.items():
+                                detail=portfolio(rows,ei,si,rr=rr,wait=wait)
+                                full[key]=detail
+                                item[key]=summary(detail)
+                            # Each full trade list is persisted individually, avoiding a large in-memory result.
+                            fname=f"trades-{wait}-{rr}-{ei}-{si}.json"
+                            (root/fname).write_text(json.dumps(full,ensure_ascii=False,allow_nan=False))
+                            item["trade_file"]=fname
+                            out.append(item)
+                            print("RGG_DAY_RESULT "+json.dumps({k:item[k] for k in ("entry","stop","rr","wait","all","check")},ensure_ascii=False),flush=True)
+            matched=sum(all(x[k]==old_rows[(x["entry"],x["stop"],x["rr"])][k] for k in ("all","check")) for x in out if x["wait"]==5)
+            result=dict(variants=out,baseline_matches=matched,same_data=same_data,data_fingerprint=fingerprint,first=allrows[0][0],last=allrows[-1][0],cutoff=LAST,split=SPLIT,capital=CAPITAL,position=POSITION,slots=SLOTS,fee=FEE,slip=SLIP,wait=WAIT,hold=HOLD)
             with lock:job.update(status="complete",result=result);save()
-            print("RGG_RR_COMPLETE "+json.dumps({**{k:job[k] for k in ("done","total","usable","signals","censored")},"baseline_matches":matched,"fingerprint":fingerprint}),flush=True)
-            for x in out:print("RGG_RR_RESULT "+json.dumps(dict(entry=x["entry"],stop=x["stop"],rr=x["rr"],all=summary(x["all"]),check=summary(x["check"])),ensure_ascii=False),flush=True)
+            print("RGG_DAY_COMPLETE "+json.dumps({**{k:job[k] for k in ("done","total","usable","signals","censored")},"baseline_matches":matched,"same_data":same_data,"fingerprint":fingerprint}),flush=True)
         except Exception as e:
             with lock:job.update(status="error",error=str(e)[:400]);save()
-            print("RGG_RR_ERROR "+str(e),flush=True)
+            print("RGG_DAY_ERROR "+str(e),flush=True)
     def start():
         nonlocal thread
         with lock:
@@ -210,6 +232,12 @@ def install(app,history):
             return info
     @app.post("/api/klar-rgg-entry/start")
     def restart():return start()
+    @app.get("/api/klar-rgg-entry/trades/{fname}")
+    def trades(fname:str):
+        with lock:
+            allowed={x["trade_file"] for x in job.get("result",{}).get("variants",[])}
+            if fname not in allowed:return JSONResponse({"error":"Okänd variant"},status_code=404)
+            return FileResponse(root/fname,media_type="application/json",filename=fname)
     @app.get("/api/klar-rgg-entry/export")
     def export():
         with lock:return JSONResponse(job,headers={"Content-Disposition":"attachment; filename=klar-rgg-entry.json"})
