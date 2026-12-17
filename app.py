@@ -1505,3 +1505,14 @@ install_rgg_high2(app, universe, history)
 # COLOR LAB is independent of every existing strategy.
 from klar_color_lab import install as install_color_lab
 install_color_lab(app, history)
+
+
+# Standalone historical comparison; no scanner or execution changes.
+@app.get("/klar-dip-flip-lab", response_class=HTMLResponse)
+def klar_dip_flip_lab():
+    return Path(__file__).with_name("klar-dip-flip-lab.html").read_text(encoding="utf-8")
+
+@app.get("/api/klar-dip-flip-lab")
+def klar_dip_flip_results():
+    return FileResponse(Path(__file__).with_name("klar-dip-flip-results.json"),
+                        media_type="application/json")
