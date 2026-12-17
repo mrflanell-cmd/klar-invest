@@ -37,6 +37,24 @@ def signal_rows(bars,symbol):
         rows.append([c["date"],symbol,[o1,h2,(o1+c1)/2,c2],[l2,c1],[[x["date"],*v(x)] for x in fs]])
     return rows,censored
 
+def signal_rows_rg(bars,symbol):
+    """Two-candle signal known at L2 close. No future L3 confirmation filter."""
+    bars=[b for b in bars if b["date"]<=LAST]
+    if any(a["date"]>=b["date"] for a,b in zip(bars,bars[1:])):raise ValueError("Datum ej stigande")
+    if not all(valid(b) for b in bars):raise ValueError("Ogiltiga OHLC")
+    rows=[]; censored=0
+    v=lambda b:[b[k] for k in ("open","high","low","close")]
+    for i in range(1,len(bars)):
+        a,b=bars[i-1:i+1]
+        if not FIRST<=b["date"]<=LAST:continue
+        o1,h1,l1,c1=v(a);o2,h2,l2,c2=v(b)
+        if not (10<=c2<=250 and c1<o1 and o2<c1<c2<=o1):continue
+        # Same administrative follow-up window as A; no filtering on L3 colour or close.
+        fs=bars[i+1:i+1+WAIT+HOLD]
+        if len(fs)<WAIT+HOLD:censored+=1;continue
+        rows.append([b["date"],symbol,[o1,h2,(o1+c1)/2,c2],[l2,c1],[[x["date"],*v(x)] for x in fs]])
+    return rows,censored
+
 def simulate(row,ei,si,slip=SLIP,rr=2,wait=WAIT):
     date,symbol,entries,stops,fs=row
     limit,stop=entries[ei],stops[si]
@@ -138,11 +156,20 @@ def selftest():
     for rr in DAY_RRS:
         t=simulate(row,0,0,rr=rr,wait=1)
         assert t["filled"] and t["entry_date"]==fs[0][0] and abs(t["target"]-(100+rr*5))<1e-8
-    return "Next-day expiry, all seven R targets and previous checks passed"
+    br,_=signal_rows_rg(bars,"TEST")
+    assert br[0][0]=="2026-01-28" and br[0][4][0][0]=="2026-01-29"
+    assert br[0][2][2]==97.5 and br[0][3][0]==93
+    # Change L3 to red without changing L1/L2: B remains accepted, A rejected.
+    changed=[dict(x) for x in bars]
+    changed[2].update(open=99,high=103,low=96,close=97)
+    br2,_=signal_rows_rg(changed,"TEST")
+    ar2,_=signal_rows(changed,"TEST")
+    assert br2[0][:4]==br[0][:4] and not any(x[0]=="2026-01-29" for x in ar2)
+    return "A/B chronology, B without L3 confirmation, next-day expiry and all previous checks passed"
 
 def install(app,history):
     root=Path("/tmp/klar-rgg-entry-v1");root.mkdir(exist_ok=True)
-    state=root/"result-nextday-v1.json"
+    state=root/"result-ab-v1.json"
     symbols=sorted(set(json.loads((ROOT/"klar-color-universe.json").read_text())))
     lock=threading.RLock();thread=None
     try:job=json.loads(state.read_text())
@@ -151,17 +178,20 @@ def install(app,history):
         tmp=root/"result.tmp";tmp.write_text(json.dumps(job,ensure_ascii=False,allow_nan=False));tmp.replace(state)
     def summary(m):return {k:v for k,v in m.items() if k!="trades"}
     def worker():
-        allrows=[]
+        allrows=[]; rgrows=[]; rgcensored=0
         try:
-            print("RGG_DAY_SELFTEST "+selftest(),flush=True)
+            print("RGG_AB_SELFTEST "+selftest(),flush=True)
             def fetch(sym):
                 path=root/(sym+".json")
-                if path.exists():return json.loads(path.read_text())
+                if path.exists():
+                    cached=json.loads(path.read_text())
+                    if "rg_rows" in cached:return cached
                 # Bypass app's large shared LRU to keep memory low on the free instance.
                 loader=getattr(history.__globals__.get("_history_cached"),"__wrapped__",None)
                 bars=loader(sym,"SE","5y",None) if loader else history({"symbol":sym},"SE","5y")
                 rows,censored=signal_rows(bars,sym)
-                coverage=dict(symbol=sym,rows=rows,censored=censored,bars=len(bars),first=bars[0]["date"],last=bars[-1]["date"])
+                rg_rows,rg_censored=signal_rows_rg(bars,sym)
+                coverage=dict(symbol=sym,rows=rows,censored=censored,rg_rows=rg_rows,rg_censored=rg_censored,bars=len(bars),first=bars[0]["date"],last=bars[-1]["date"])
                 path.write_text(json.dumps(coverage,allow_nan=False))
                 return coverage
             for i in range(0,len(symbols),6):
@@ -170,13 +200,13 @@ def install(app,history):
                     for f in as_completed(futures):
                         sym=futures[f]
                         try:
-                            result=f.result();allrows.extend(result["rows"])
+                            result=f.result();allrows.extend(result["rows"]);rgrows.extend(result["rg_rows"]);rgcensored+=result["rg_censored"]
                             with lock:
                                 job["usable"]+=1;job["signals"]+=len(result["rows"]);job["censored"]+=result["censored"]
                         except Exception as e:
                             with lock:job["errors"].append(sym+": "+str(e)[:150])
                         with lock:job["done"]+=1
-                if i%60==0:print("RGG_DAY_PROGRESS "+str(job["done"])+"/"+str(len(symbols))+" usable="+str(job["usable"]),flush=True)
+                if i%60==0:print("RGG_AB_PROGRESS "+str(job["done"])+"/"+str(len(symbols))+" usable="+str(job["usable"]),flush=True)
             if not allrows:raise ValueError("Inga verifierade RGG-signaler i hämtad historik")
             allrows.sort(key=lambda r:(r[0],r[1]))
             parts={"all":allrows,"dev":[r for r in allrows if r[0]<SPLIT and r[4][-1][0]<SPLIT],"check":[r for r in allrows if r[0]>=SPLIT]}
@@ -186,6 +216,28 @@ def install(app,history):
             old=json.loads((ROOT/"klar-rgg-entry-rr-summary-2026-12-17.json").read_text())
             old_rows={(x["entry"],x["stop"],x["rr"]):x for x in old["results"]}
             same_data=fingerprint==old["coverage"]["fingerprint"]
+            rgrows.sort(key=lambda r:(r[0],r[1]))
+            rgparts={"all":rgrows,"dev":[r for r in rgrows if r[0]<SPLIT and r[4][-1][0]<SPLIT],"check":[r for r in rgrows if r[0]>=SPLIT]}
+            if not all(rgparts.values()):raise ValueError("Otillräckliga RG-signaler")
+            ab=[]
+            for name,cohort in (("A",parts),("B",rgparts)):
+                item=dict(variant=name,entry="L1 mitt",stop="L2 Low",rr=2,wait=1,signal="RGG" if name=="A" else "RG")
+                full={**item}
+                for key,rows in cohort.items():
+                    detail=portfolio(rows,ENTRIES.index("L1 mitt"),STOPS.index("L2 Low"),rr=2,wait=1)
+                    full[key]=detail
+                    item[key]=summary(detail)
+                fname=f"trades-ab-{name}.json"
+                (root/fname).write_text(json.dumps(full,ensure_ascii=False,allow_nan=False))
+                item["trade_file"]=fname
+                ab.append(item)
+                print("RGG_AB_RESULT "+json.dumps({k:item[k] for k in ("variant","signal","all","check")},ensure_ascii=False),flush=True)
+            previous=json.loads((ROOT/"klar-rgg-entry-nextday-summary-2026-12-17.json").read_text())
+            reference=next(x for x in previous["results"] if x["wait"]==1 and x["rr"]==2 and x["entry"]=="L1 mitt" and x["stop"]=="L2 Low")
+            ab_match=all(ab[0][k]==reference[k] for k in ("all","check"))
+            ab_meta=dict(variants=ab,same_data=same_data,baseline_match=ab_match,rg_censored=rgcensored,rg_signals=len(rgrows),rgg_signals=len(allrows),fingerprint=fingerprint,first=FIRST,cutoff=LAST)
+            with lock:job["ab"]=ab_meta
+            print("RGG_AB_COMPLETE "+json.dumps({**{k:job[k] for k in ("done","total","usable","signals","censored")},"rg_censored":rgcensored,"rg_signals":len(rgrows),"baseline_match":ab_match,"same_data":same_data,"fingerprint":fingerprint}),flush=True)
             for wait,rrs in ((1,DAY_RRS),(5,(1,2))):
                 for rr in rrs:
                     for ei,e in enumerate(ENTRIES):
@@ -208,7 +260,7 @@ def install(app,history):
             print("RGG_DAY_COMPLETE "+json.dumps({**{k:job[k] for k in ("done","total","usable","signals","censored")},"baseline_matches":matched,"same_data":same_data,"fingerprint":fingerprint}),flush=True)
         except Exception as e:
             with lock:job.update(status="error",error=str(e)[:400]);save()
-            print("RGG_DAY_ERROR "+str(e),flush=True)
+            print("RGG_AB_ERROR "+str(e),flush=True)
     def start():
         nonlocal thread
         with lock:
@@ -235,9 +287,18 @@ def install(app,history):
     @app.get("/api/klar-rgg-entry/trades/{fname}")
     def trades(fname:str):
         with lock:
-            allowed={x["trade_file"] for x in job.get("result",{}).get("variants",[])}
+            allowed={x["trade_file"] for x in job.get("result",{}).get("variants",[])}|{x["trade_file"] for x in job.get("ab",{}).get("variants",[])}
             if fname not in allowed:return JSONResponse({"error":"Okänd variant"},status_code=404)
             return FileResponse(root/fname,media_type="application/json",filename=fname)
+    @app.get("/klar-rgg-confirmation",response_class=HTMLResponse)
+    def confirmation_page():return (ROOT/"klar-rgg-confirmation.html").read_text(encoding="utf-8")
+    @app.get("/api/klar-rgg-confirmation")
+    def confirmation_status():
+        with lock:
+            return dict(status="complete" if job.get("ab") else job["status"],done=job["done"],total=job["total"],usable=job["usable"],errors=len(job["errors"]),error=job.get("error"),result=job.get("ab"))
+    @app.get("/api/klar-rgg-confirmation/export")
+    def confirmation_export():
+        with lock:return JSONResponse(job.get("ab",{}),headers={"Content-Disposition":"attachment; filename=klar-rgg-confirmation.json"})
     @app.get("/api/klar-rgg-entry/export")
     def export():
         with lock:return JSONResponse(job,headers={"Content-Disposition":"attachment; filename=klar-rgg-entry.json"})
