@@ -1,5 +1,6 @@
 """KLAR RGG Entry Lab: isolated historical replay (no live orders)."""
 import json, math, threading, time, hashlib
+import klar_indicator_lab as indicator
 from pathlib import Path
 from statistics import mean
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -169,7 +170,7 @@ def selftest():
 
 def install(app,history):
     root=Path("/tmp/klar-rgg-entry-v1");root.mkdir(exist_ok=True)
-    state=root/"result-ab-v1.json"
+    state=root/"result-indicator-v1.json"
     symbols=sorted(set(json.loads((ROOT/"klar-color-universe.json").read_text())))
     lock=threading.RLock();thread=None
     try:job=json.loads(state.read_text())
@@ -178,20 +179,30 @@ def install(app,history):
         tmp=root/"result.tmp";tmp.write_text(json.dumps(job,ensure_ascii=False,allow_nan=False));tmp.replace(state)
     def summary(m):return {k:v for k,v in m.items() if k!="trades"}
     def worker():
-        allrows=[]; rgrows=[]; rgcensored=0
+        allrows=[]; rgrows=[]; rgcensored=0; feature_map={}; registry=set()
         try:
             print("RGG_AB_SELFTEST "+selftest(),flush=True)
+            print("INDICATOR_SELFTEST "+indicator.selftest(),flush=True)
+            index={}; index_meta={"symbol":"^OMX","status":"unavailable"}
+            try:
+                loader=getattr(history.__globals__.get("_history_cached"),"__wrapped__",None)
+                idx=loader("^OMX","SE","5y",None) if loader else history({"symbol":"^OMX"},"SE","5y")
+                index={b["date"]:b["close"] for b in idx if b["date"]<=LAST}
+                index_meta.update(status="ok",bars=len(index))
+            except Exception as exc:index_meta["error"]=str(exc)[:150]
+            print("INDICATOR_INDEX "+json.dumps(index_meta),flush=True)
             def fetch(sym):
                 path=root/(sym+".json")
                 if path.exists():
                     cached=json.loads(path.read_text())
-                    if "rg_rows" in cached:return cached
+                    if "features" in cached:return cached
                 # Bypass app's large shared LRU to keep memory low on the free instance.
                 loader=getattr(history.__globals__.get("_history_cached"),"__wrapped__",None)
                 bars=loader(sym,"SE","5y",None) if loader else history({"symbol":sym},"SE","5y")
                 rows,censored=signal_rows(bars,sym)
                 rg_rows,rg_censored=signal_rows_rg(bars,sym)
-                coverage=dict(symbol=sym,rows=rows,censored=censored,rg_rows=rg_rows,rg_censored=rg_censored,bars=len(bars),first=bars[0]["date"],last=bars[-1]["date"])
+                features=indicator.features(bars,rows,index)
+                coverage=dict(features=features,symbol=sym,rows=rows,censored=censored,rg_rows=rg_rows,rg_censored=rg_censored,bars=len(bars),first=bars[0]["date"],last=bars[-1]["date"])
                 path.write_text(json.dumps(coverage,allow_nan=False))
                 return coverage
             for i in range(0,len(symbols),6):
@@ -201,6 +212,9 @@ def install(app,history):
                         sym=futures[f]
                         try:
                             result=f.result();allrows.extend(result["rows"]);rgrows.extend(result["rg_rows"]);rgcensored+=result["rg_censored"]
+                            for day,names in result["features"].items():
+                                if day=="_registry":registry.update(names)
+                                else:feature_map[(day,sym)]=names
                             with lock:
                                 job["usable"]+=1;job["signals"]+=len(result["rows"]);job["censored"]+=result["censored"]
                         except Exception as e:
@@ -238,6 +252,12 @@ def install(app,history):
             ab_meta=dict(variants=ab,same_data=same_data,baseline_match=ab_match,rg_censored=rgcensored,rg_signals=len(rgrows),rgg_signals=len(allrows),fingerprint=fingerprint,first=FIRST,cutoff=LAST)
             with lock:job["ab"]=ab_meta
             print("RGG_AB_COMPLETE "+json.dumps({**{k:job[k] for k in ("done","total","usable","signals","censored")},"rg_censored":rgcensored,"rg_signals":len(rgrows),"baseline_match":ab_match,"same_data":same_data,"fingerprint":fingerprint}),flush=True)
+            try:
+                study=indicator.research(allrows,feature_map,registry,portfolio,index_meta,fingerprint,ab_match)
+                with lock:job["indicator"]=study;save()
+            except Exception as ex:
+                with lock:job["indicator_error"]=str(ex)[:300]
+                print("INDICATOR_ERROR "+str(ex),flush=True)
             for wait,rrs in ((1,DAY_RRS),(5,(1,2))):
                 for rr in rrs:
                     for ei,e in enumerate(ENTRIES):
@@ -277,7 +297,7 @@ def install(app,history):
     @app.get("/api/klar-rgg-entry")
     def status():
         with lock:
-            info={k:v for k,v in job.items() if k not in ("result","errors")}
+            info={k:v for k,v in job.items() if k not in ("result","errors","indicator")}
             info.update(errors=len(job["errors"]),error_examples=job["errors"][:15])
             if job.get("result"):
                 r=job["result"];info["result"]={**r,"variants":[{**x,**{k:summary(x[k]) for k in ("all","dev","check")}} for x in r["variants"]]}
@@ -302,3 +322,13 @@ def install(app,history):
     @app.get("/api/klar-rgg-entry/export")
     def export():
         with lock:return JSONResponse(job,headers={"Content-Disposition":"attachment; filename=klar-rgg-entry.json"})
+
+    @app.get("/klar-indicator-lab",response_class=HTMLResponse)
+    def indicator_page():return (ROOT/"klar-indicator-lab.html").read_text(encoding="utf-8")
+    @app.get("/api/klar-indicator-lab")
+    def indicator_status():
+        with lock:
+            return dict(status="complete" if job.get("indicator") else "error" if job.get("indicator_error") else job["status"],done=job["done"],total=job["total"],usable=job["usable"],errors=len(job["errors"]),error=job.get("indicator_error") or job.get("error"),result=job.get("indicator"))
+    @app.get("/api/klar-indicator-lab/export")
+    def indicator_export():
+        with lock:return JSONResponse(job.get("indicator",{}),headers={"Content-Disposition":"attachment; filename=klar-indicator-lab.json"})
