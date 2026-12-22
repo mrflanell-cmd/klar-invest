@@ -1525,3 +1525,7 @@ install_rgg_entry(app, history)
 # Isolated frozen mathematical L4 forecast study; no existing strategy changes.
 from klar_math_lab import install as install_klar_math_lab
 install_klar_math_lab(app)
+
+# Independent Candle DNA Golden Formula research; no existing strategy changes.
+from klar_golden_formula import install as install_golden_formula
+install_golden_formula(app, history)
