@@ -65,7 +65,7 @@ def signals(bars,symbol):
         for z in (.25,.5,.75,1,1.5):levels[f'L3 Close - {z:g} ATR']=c[i]-z*scale
         for j in (1,2,3):
             for z in (.25,.75):levels[f'L{j} kropp {z:g}']=candles[j-1,0]+z*(candles[j-1,3]-candles[j-1,0])
-        out.append(dict(symbol=symbol,date=dates[i],period=p,stop=float(l[i-1]),candles=candles,levels=levels,dna=dna,atr=scale,height=height,top=top,resistance=resistance,discovery=c[i]>top,fs=a[i+1:i+66],dates=dates[i+1:i+66]))
+        out.append(dict(symbol=symbol,date=dates[i],period=p,stop=float(l[i-1]),candles=candles,levels=levels,dna=dna,atr=scale,height=height,top=top,resistance=resistance,discovery=bool(c[i]>top),fs=a[i+1:i+66],dates=dates[i+1:i+66]))
     return out,censored
 
 def target(r,limit,kind):
@@ -188,7 +188,7 @@ def analyze(rows,progress=lambda *x:None):
     best=sorted([x for x in candidates if x[1]['filled']>=30 and x[1]['net']>0],key=lambda x:x[1]['net_per_signal'],reverse=True)[:5]
     shortlist=list(dict.fromkeys([BASE]+[x[0] for x in best]+[(BASE[0],1,'2R',20,'hard'),(BASE[0],1,'Dynamisk L4 höjd',20,'close'),(BASE[0],1,'Dynamisk L4 kropp',20,'close')]))
     # Validation is a gate, not a second optimization; frozen winner before test.
-    winner=best[0][0] if best else None
+    winner=min([x for x in best if x[1]['net_per_signal']>=best[0][1]['net_per_signal']*.95],key=lambda x:(x[0][0]!='L1 Open',x[0][1]!=1,x[0][2]!='2R',x[0][3]!=20,x[0][4]!='close',-x[1]['net_per_signal']))[0] if best else None
     validation=portfolio(cohorts['validation'],winner,True) if winner else None
     passed=bool(validation and validation['filled']>=30 and validation['net']>0 and (validation['pf'] or 0)>1)
     report=[]
@@ -211,7 +211,7 @@ def analyze(rows,progress=lambda *x:None):
             x=[r['dna'][name] for r,e in ex]
             value=float(np.corrcoef(x,y)[0,1]) if len(x)>2 and np.std(x)>0 and np.std(y)>0 else None
             if value is not None and math.isfinite(value):corr.append(dict(feature=name,correlation=round(value,4)))
-        diagnostics[p]=dict(signals=len(rs),price_discovery=sum(r['discovery'] for r in rs),dip=ds,excursions=hz,dna_correlations=corr)
+        diagnostics[p]=dict(signals=len(rs),price_discovery=int(sum(r['discovery'] for r in rs)),dip=ds,excursions=hz,dna_correlations=corr)
     return dict(periods=PERIODS,base=BASE,selected=winner,validation_pass=passed,results=report,entry_train=[dict(rule=cfg,**m) for cfg,m in stats],target_train=[dict(rule=cfg,**m) for cfg,m in candidates],diagnostics=diagnostics,method='Retrospektiv holdout 2026 (tidigare data kan ha granskats). Gemensam 65-dagars uppföljning inom period, 3000 kr (heltal), 6 reserverade positioner, 22000 kapital. Courtage 0,25% min 1 kr, 0,15% exit-slippage vid marknadsorder. TP först följande session efter köp; stängnings-SL nästa öppning, hard-SL separat; båda träffas samma dag: SL först i hard-modell. MFE ignorerar köpdagens high, stopp mäts enligt stängnings-SL. Historiska toppar endast inom hämtad historik, inte säkert ATH. Nuvarande symboluniversum, survivorship bias, saknade handelsdagar, ej orderbok. Vinnaren låses på train, validation gate, test endast rapport. Drawdown för shortlist = daglig mark-to-market, för urval realiserad. Kvantiler 10,25,50,75,90%.')
 
 def selftest():
