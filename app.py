@@ -1529,3 +1529,6 @@ install_klar_math_lab(app)
 # Independent Candle DNA Golden Formula research; no existing strategy changes.
 from klar_golden_formula import install as install_golden_formula
 install_golden_formula(app, history)
+
+from klar_7550 import install as install_7550
+install_7550(app, history)

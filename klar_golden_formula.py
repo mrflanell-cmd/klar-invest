@@ -244,7 +244,11 @@ def install(app,history):
     state=root/'status.json';lock=threading.RLock()
     symbols=sorted(set(json.loads((ROOT/'klar-color-universe.json').read_text())))
     try:job=json.loads(state.read_text())
-    except (OSError,ValueError):job={'status':'idle','done':0,'total':len(symbols)}
+    except (OSError,ValueError):
+        try:
+            frozen=json.loads((ROOT/'klar-golden-report-2026-12-22.json').read_text())
+            job=dict(status='complete',phase='Arkiverat 2026-12-22',done=frozen['universe'],total=frozen['universe'],usable=len(frozen['coverage']),errors_count=len(frozen['errors']),censored=frozen['censored'],signals=2561,result=frozen)
+        except (OSError,ValueError):job={'status':'idle','done':0,'total':len(symbols)}
     if job.get('status')=='running':job['status']='interrupted'
     def save():
         tmp=root/'state.tmp';tmp.write_text(json.dumps(job,ensure_ascii=False,allow_nan=False));tmp.replace(state)
