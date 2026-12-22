@@ -1532,3 +1532,6 @@ install_golden_formula(app, history)
 
 from klar_7550 import install as install_7550
 install_7550(app, history)
+
+from klar_edge_live import install as install_edge_live
+install_edge_live(app, universe, history)
