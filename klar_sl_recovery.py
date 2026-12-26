@@ -39,10 +39,14 @@ def summarize(common, name, a):
 
 def install_recovery(app,history):
     lock=Lock(); state={'status':'idle'}
-    try:
-        cached=json.loads(RESULT.read_text())
-        if cached.get('status')=='complete': state.update(cached)
-    except (OSError,ValueError): pass
+    # Preserve the last verified public result across free-instance redeploys.
+    for result_file in (RESULT, ROOT/'klar-sl-recovery-results.json'):
+        try:
+            cached=json.loads(result_file.read_text())
+            if cached.get('status')=='complete':
+                state.update(cached)
+                break
+        except (OSError,ValueError): pass
     def run():
         try:
             syms=sorted(set(json.loads((ROOT/'klar-color-universe.json').read_text())))

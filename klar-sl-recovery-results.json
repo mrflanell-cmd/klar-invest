@@ -1,0 +1,250 @@
+{
+  "status": "complete",
+  "total": 695,
+  "done": 695,
+  "usable": 626,
+  "signals": 2526,
+  "censored": 507,
+  "results": [
+    {
+      "stop": "L1 Close",
+      "common_tp": false,
+      "trades": 1386,
+      "stops": 737,
+      "wins": 682,
+      "losses": 704,
+      "net": -3081.3,
+      "loss_total": -93664.68,
+      "avg_loss": -133.05,
+      "winrate": 49.21,
+      "recovery": {
+        "5": {
+          "n": 737,
+          "entry_n": 419,
+          "tp_n": 174,
+          "entry_pct": 56.85,
+          "tp_pct": 23.61
+        },
+        "10": {
+          "n": 736,
+          "entry_n": 485,
+          "tp_n": 254,
+          "entry_pct": 65.9,
+          "tp_pct": 34.51
+        },
+        "20": {
+          "n": 735,
+          "entry_n": 550,
+          "tp_n": 344,
+          "entry_pct": 74.83,
+          "tp_pct": 46.8
+        },
+        "60": {
+          "n": 590,
+          "entry_n": 508,
+          "tp_n": 412,
+          "entry_pct": 86.1,
+          "tp_pct": 69.83
+        }
+      }
+    },
+    {
+      "stop": "L2 Low",
+      "common_tp": false,
+      "trades": 1386,
+      "stops": 813,
+      "wins": 584,
+      "losses": 802,
+      "net": -7840.09,
+      "loss_total": -146350.49,
+      "avg_loss": -182.48,
+      "winrate": 42.14,
+      "recovery": {
+        "5": {
+          "n": 813,
+          "entry_n": 335,
+          "tp_n": 80,
+          "entry_pct": 41.21,
+          "tp_pct": 9.84
+        },
+        "10": {
+          "n": 811,
+          "entry_n": 433,
+          "tp_n": 143,
+          "entry_pct": 53.39,
+          "tp_pct": 17.63
+        },
+        "20": {
+          "n": 806,
+          "entry_n": 513,
+          "tp_n": 232,
+          "entry_pct": 63.65,
+          "tp_pct": 28.78
+        },
+        "60": {
+          "n": 441,
+          "entry_n": 359,
+          "tp_n": 257,
+          "entry_pct": 81.41,
+          "tp_pct": 58.28
+        }
+      }
+    },
+    {
+      "stop": "L1 Close",
+      "common_tp": true,
+      "trades": 1386,
+      "stops": 940,
+      "wins": 497,
+      "losses": 889,
+      "net": -7879.14,
+      "loss_total": -117104.45,
+      "avg_loss": -131.73,
+      "winrate": 35.86,
+      "recovery": {
+        "5": {
+          "n": 940,
+          "entry_n": 560,
+          "tp_n": 124,
+          "entry_pct": 59.57,
+          "tp_pct": 13.19
+        },
+        "10": {
+          "n": 938,
+          "entry_n": 641,
+          "tp_n": 200,
+          "entry_pct": 68.34,
+          "tp_pct": 21.32
+        },
+        "20": {
+          "n": 937,
+          "entry_n": 713,
+          "tp_n": 321,
+          "entry_pct": 76.09,
+          "tp_pct": 34.26
+        },
+        "60": {
+          "n": 691,
+          "entry_n": 604,
+          "tp_n": 413,
+          "entry_pct": 87.41,
+          "tp_pct": 59.77
+        }
+      }
+    },
+    {
+      "stop": "L2 Low",
+      "common_tp": true,
+      "trades": 1386,
+      "stops": 813,
+      "wins": 584,
+      "losses": 802,
+      "net": -7840.09,
+      "loss_total": -146350.49,
+      "avg_loss": -182.48,
+      "winrate": 42.14,
+      "recovery": {
+        "5": {
+          "n": 813,
+          "entry_n": 335,
+          "tp_n": 80,
+          "entry_pct": 41.21,
+          "tp_pct": 9.84
+        },
+        "10": {
+          "n": 811,
+          "entry_n": 433,
+          "tp_n": 143,
+          "entry_pct": 53.39,
+          "tp_pct": 17.63
+        },
+        "20": {
+          "n": 806,
+          "entry_n": 513,
+          "tp_n": 232,
+          "entry_pct": 63.65,
+          "tp_pct": 28.78
+        },
+        "60": {
+          "n": 441,
+          "entry_n": 359,
+          "tp_n": 257,
+          "entry_pct": 81.41,
+          "tp_pct": 58.28
+        }
+      }
+    }
+  ],
+  "errors": [
+    "2CUREX.ST: Otillräckliga dagskurser",
+    "ADDV-A.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/ADDV-A.ST?range=5y&interval=1d",
+    "ARISE.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/ARISE.ST?range=5y&interval=1d",
+    "BIOSGN.ST: Otillräckliga dagskurser",
+    "BRE2.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/BRE2.ST?range=5y&interval=1d",
+    "CINIS.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/CINIS.ST?range=5y&interval=1d",
+    "CINT.ST: Otillräckliga dagskurser",
+    "CMH.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/CMH.ST?range=5y&interval=1d",
+    "CMOTEC-B.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/CMOTEC-B.ST?range=5y&interval=1d",
+    "CS.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/CS.ST?range=5y&interval=1d",
+    "DE.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/DE.ST?range=5y&interval=1d",
+    "DORO.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/DORO.ST?range=5y&interval=1d",
+    "DUG.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/DUG.ST?range=5y&interval=1d",
+    "ELLWEE.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/ELLWEE.ST?range=5y&interval=1d",
+    "FING-B.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/FING-B.ST?range=5y&interval=1d",
+    "FPIP.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/FPIP.ST?range=5y&interval=1d",
+    "GUARD.ST: Otillräckliga dagskurser",
+    "HDW-B.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/HDW-B.ST?range=5y&interval=1d",
+    "HELIO.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/HELIO.ST?range=5y&interval=1d",
+    "HIFA-B.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/HIFA-B.ST?range=5y&interval=1d",
+    "HOTEL.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/HOTEL.ST?range=5y&interval=1d",
+    "HUM.ST: Otillräckliga dagskurser",
+    "IAR-B.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/IAR-B.ST?range=5y&interval=1d",
+    "INFREA.ST: Otillräckliga dagskurser",
+    "INT.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/INT.ST?range=5y&interval=1d",
+    "KAN.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/KAN.ST?range=5y&interval=1d",
+    "KDEV.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/KDEV.ST?range=5y&interval=1d",
+    "KLARA-B.ST: Otillräckliga dagskurser",
+    "LCLEAN.ST: Otillräckliga dagskurser",
+    "LIDDS.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/LIDDS.ST?range=5y&interval=1d",
+    "LIPUM.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/LIPUM.ST?range=5y&interval=1d",
+    "LNFI.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/LNFI.ST?range=5y&interval=1d",
+    "LOGI-A.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/LOGI-A.ST?range=5y&interval=1d",
+    "LPGO.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/LPGO.ST?range=5y&interval=1d",
+    "MAGLE.ST: Otillräckliga dagskurser",
+    "MAGNA.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/MAGNA.ST?range=5y&interval=1d",
+    "MAHA-A.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/MAHA-A.ST?range=5y&interval=1d",
+    "MASHUP.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/MASHUP.ST?range=5y&interval=1d",
+    "MAV.ST: Otillräckliga dagskurser",
+    "MEDHLP.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/MEDHLP.ST?range=5y&interval=1d",
+    "NAIG-B.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/NAIG-B.ST?range=5y&interval=1d",
+    "NANECH.ST: Otillräckliga dagskurser",
+    "NBZ.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/NBZ.ST?range=5y&interval=1d",
+    "NIL-B.ST: Otillräckliga dagskurser",
+    "NJOB.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/NJOB.ST?range=5y&interval=1d",
+    "NPAPER.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/NPAPER.ST?range=5y&interval=1d",
+    "NYF.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/NYF.ST?range=5y&interval=1d",
+    "PLUN.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/PLUN.ST?range=5y&interval=1d",
+    "QLOSR-B.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/QLOSR-B.ST?range=5y&interval=1d",
+    "QUIA.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/QUIA.ST?range=5y&interval=1d",
+    "REFINE.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/REFINE.ST?range=5y&interval=1d",
+    "RESURS.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/RESURS.ST?range=5y&interval=1d",
+    "RIGHTB.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/RIGHTB.ST?range=5y&interval=1d",
+    "RO.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/RO.ST?range=5y&interval=1d",
+    "SBOK.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/SBOK.ST?range=5y&interval=1d",
+    "SCOUT.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/SCOUT.ST?range=5y&interval=1d",
+    "SILEON.ST: Otillräckliga dagskurser",
+    "SOZAP.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/SOZAP.ST?range=5y&interval=1d",
+    "SPOTR.ST: Otillräckliga dagskurser",
+    "STABL.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/STABL.ST?range=5y&interval=1d",
+    "TERRNT-B.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/TERRNT-B.ST?range=5y&interval=1d",
+    "TESSIN.ST: Otillräckliga dagskurser",
+    "TFBANK.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/TFBANK.ST?range=5y&interval=1d",
+    "THUNDR.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/THUNDR.ST?range=5y&interval=1d",
+    "TRAD.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/TRAD.ST?range=5y&interval=1d",
+    "VESTUM.ST: 404 Client Error: Not Found for url: https://query1.finance.yahoo.com/v8/finance/chart/VESTUM.ST?range=5y&interval=1d",
+    "VIVA.ST: Otillräckliga dagskurser",
+    "ZAPLOX.ST: Otillräckliga dagskurser"
+  ],
+  "saved_at": "2026-12-26T02:17:31Z",
+  "snapshot_note": "Verifierad färdig hemsidekörning; courtage 0,25 % per sida och slippage 0,15 % vid stop/tid, 3100 kr. Sparad före uppdateringen av scannern."
+}

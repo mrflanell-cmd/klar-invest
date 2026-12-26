@@ -917,6 +917,13 @@ def unified_patterns(bars):
                 and confirmation["close"] > confirmation["open"]
                 and confirmation["close"] > red["open"]):
             out.append(("klar_klick", red, confirmation))
+        # Tre gröna: L1 green, L2 gap under L1 open and close within L1 body,
+        # L3 green and closes above L1 close. Identical to the research rule.
+        first, second, third = bars[-3:]
+        if (first["close"] > first["open"]
+                and second["open"] < first["open"] < second["close"] <= first["close"]
+                and third["close"] > max(third["open"], first["close"])):
+            out.append(("klar_tre_grona", first, third))
     if len(bars) >= 4:
         red, green, confirmation, fourth = bars[-4:]
         if (valid_pair(red, green)
@@ -1051,7 +1058,8 @@ def run_unified_scan(job_id, options):
                     # Fyra uses the backtest's exact buy-price range in unified_patterns.
                     if method != "klar_fyra" and not original_in_range:
                         continue
-                    entry, stop = red["open"], red["close"]
+                    entry, stop = ((red["close"], red["open"]) if method == "klar_tre_grona"
+                                   else (red["open"], red["close"]))
                     if entry <= stop:
                         continue
                     confirmed = method != "two_candles"
@@ -1061,6 +1069,7 @@ def run_unified_scan(job_id, options):
                         "date":last["date"],"pattern":method,
                         "confirmed":confirmed,
                         "status":("FYRA – LIMIT NÄSTA BÖRSDAG" if method == "klar_fyra" else
+                                  "TRE GRÖNA – BEKRÄFTAD" if method == "klar_tre_grona" else
                                   "BEKRÄFTAD" if confirmed else "TVÅ LJUS – INVÄNTAR BEKRÄFTELSE"),
                         "entry":round(entry,4),"stop":round(stop,4),
                         "target_2r":round(entry+2*(entry-stop),4),
