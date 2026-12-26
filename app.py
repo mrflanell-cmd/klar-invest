@@ -924,6 +924,15 @@ def unified_patterns(bars):
                 and second["open"] < first["open"] < second["close"] <= first["close"]
                 and third["close"] > max(third["open"], first["close"])):
             out.append(("klar_tre_grona", first, third))
+        # Two independently labelled red–red–green gap patterns.
+        if (first["close"] < first["open"]
+                and second["close"] < second["open"]
+                and second["open"] > first["open"]
+                and third["close"] > third["open"]):
+            if first["close"] <= second["close"] <= first["open"] and third["close"] > first["open"]:
+                out.append(("klar_rrg_inuti", first, third))
+            if second["close"] > first["open"] and third["close"] > second["close"]:
+                out.append(("klar_rrg_over", first, third))
     if len(bars) >= 4:
         red, green, confirmation, fourth = bars[-4:]
         if (valid_pair(red, green)
@@ -1070,6 +1079,8 @@ def run_unified_scan(job_id, options):
                         "confirmed":confirmed,
                         "status":("FYRA – LIMIT NÄSTA BÖRSDAG" if method == "klar_fyra" else
                                   "TRE GRÖNA – BEKRÄFTAD" if method == "klar_tre_grona" else
+                                  "RRG GAP INUTI – BEKRÄFTAD" if method == "klar_rrg_inuti" else
+                                  "RRG GAP ÖVER – BEKRÄFTAD" if method == "klar_rrg_over" else
                                   "BEKRÄFTAD" if confirmed else "TVÅ LJUS – INVÄNTAR BEKRÄFTELSE"),
                         "entry":round(entry,4),"stop":round(stop,4),
                         "target_2r":round(entry+2*(entry-stop),4),
