@@ -252,16 +252,17 @@ def universe(market):
 
 from functools import lru_cache
 
-def history(item,market,period=None):
+def history(item,market,period=None, *, use_cache=True):
     period=period or ("1y" if item.get("nova") or item.get("legend") else "3mo")
     zone=ZoneInfo("Europe/Stockholm" if market=="SE" else "America/New_York")
     now=dt.datetime.now(zone)
     # Refresh at the same daily-bar cutoff used by the original loader.
     cutoff=dt.time(18,15) if market=="SE" else dt.time(16,15)
     session=(str(now.date()),now.time()>=cutoff)
-    return _history_cached(item["symbol"],market,period,session)
+    loader = _history_cached if use_cache else _history_cached.__wrapped__
+    return loader(item["symbol"],market,period,session)
 
-@lru_cache(maxsize=4096)
+@lru_cache(maxsize=128)
 def _history_cached(symbol,market,period,session):
     item={"symbol":symbol}
 
