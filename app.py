@@ -902,30 +902,6 @@ def tom_4h_signal(bars):
     return {"first":first,"sweep":sweep,"entry":entry,"stop":stop,
             "target_2r":entry+2*(entry-stop)}
 
-def trend_retest_signal(bars):
-    """Three declining daily closes, green reclaim of prior high, rising SMA50."""
-    # Do not signal on an inactive latest bar. Use 60 positive-volume bars
-    # to compute the two SMA50 values without future data.
-    valid = [b for b in bars if (b.get("volume") or 0) > 0]
-    if len(valid) < 60 or valid[-1]["date"] != bars[-1]["date"]:
-        return None
-    if len(bars) < 5 or any((b.get("volume") or 0) <= 0 for b in bars[-5:]):
-        return None
-    prev, d1, d2, d3, d4 = valid[-5:]
-    sma50 = sum(b["close"] for b in valid[-50:]) / 50
-    sma_prev = sum(b["close"] for b in valid[-60:-10]) / 50
-    if not (prev["close"] > d1["close"] > d2["close"] > d3["close"]
-            and d4["close"] > max(d4["open"], d3["high"], sma50)
-            and sma50 > sma_prev):
-        return None
-    entry = d4["close"]
-    stop = min(d1["low"], d2["low"], d3["low"])
-    if not 0 < stop < entry:
-        return None
-    # Anchor shape uses entry/stop rather than the first candle's body.
-    return {"open":entry, "close":stop}, d4
-
-
 def unified_patterns(bars):
     """Daily scanner signals, using only completed OHLC bars."""
     out = []
@@ -969,9 +945,6 @@ def unified_patterns(bars):
                 and red["close"] < fourth["close"] < fourth["open"]
                 and 7 <= red["open"] <= 1000):
             out.append(("klar_fyra", red, fourth))
-    trend = trend_retest_signal(bars)
-    if trend is not None:
-        out.append(("trend_retest", *trend))
     return out
 
 
@@ -1062,16 +1035,9 @@ def run_unified_scan(job_id, options):
         # Match by completed bar position, never by a required calendar date.
         job["required_date"] = None
         job["warnings"].append("Senaste tillgängliga stängda dagsljus används; kontrollera signaldatum om kursdata är fördröjd.")
-        session_dates = set()
-        trend_candidates = []
         def check(item):
             try:
-                try:
-                    bars = history(item, "SE", "6mo")
-                except Exception:
-                    # Preserve existing short-pattern coverage if the longer
-                    # history request fails. Trend & Retest needs 60 sessions.
-                    bars = history(item, "SE", "1mo")
+                bars = history(item, "SE", "1mo")
                 if not bars or len(bars) < 2:
                     return item,None,"Inga stängda dagsljus"
                 return item,bars,None
@@ -1098,23 +1064,20 @@ def run_unified_scan(job_id, options):
                         job["error_examples"].append(item["ticker"]+": "+error)
                     continue
                 job["checked"] += 1
-                session_dates.update(b["date"] for b in bars[-5:])
-                if len([b for b in bars if (b.get("volume") or 0) > 0]) >= 60:
-                    job["trend_eligible"] = job.get("trend_eligible", 0) + 1
                 last=bars[-1]
                 original_in_range = options.min_price <= last["close"] <= options.max_price
                 if original_in_range:
                     job["in_range"] += 1
                 for method, red, signal in unified_patterns(bars):
                     # Fyra uses the backtest's exact buy-price range in unified_patterns.
-                    if method not in ("klar_fyra", "trend_retest") and not original_in_range:
+                    if method != "klar_fyra" and not original_in_range:
                         continue
                     entry, stop = ((red["close"], red["open"]) if method == "klar_tre_grona"
                                    else (red["open"], red["close"]))
                     if entry <= stop:
                         continue
                     confirmed = method != "two_candles"
-                    result = {
+                    job["results"].append({
                         "ticker":item["ticker"],"name":item["name"],
                         "symbol":item["symbol"],"exchange":item.get("exchange"),
                         "date":last["date"],"pattern":method,
@@ -1123,29 +1086,15 @@ def run_unified_scan(job_id, options):
                                   "TRE GRÖNA – BEKRÄFTAD" if method == "klar_tre_grona" else
                                   "RRG GAP INUTI – BEKRÄFTAD" if method == "klar_rrg_inuti" else
                                   "RRG GAP ÖVER – BEKRÄFTAD" if method == "klar_rrg_over" else
-                                  "TREND & RETEST – LIMIT NÄSTA BÖRSDAG" if method == "trend_retest" else
                                   "BEKRÄFTAD" if confirmed else "TVÅ LJUS – INVÄNTAR BEKRÄFTELSE"),
                         "entry":round(entry,4),"stop":round(stop,4),
                         "target_2r":round(entry+2*(entry-stop),4),
                         "close":round(last["close"],4)
-                    }
-                    if method == "trend_retest":
-                        trend_candidates.append((result, tuple(b["date"] for b in bars[-5:])))
-                    else:
-                        job["results"].append(result)
-        # Publish new-pattern candidates only after all available dates have
-        # been compared. A stale/suspended symbol must not become tomorrow's
-        # new signal, and the five pattern dates must be consecutive sessions.
-        latest_dates = tuple(sorted(session_dates)[-5:])
-        if job.get("state") != "stopped" and len(latest_dates) == 5:
-            job["results"].extend(result for result, dates in trend_candidates if dates == latest_dates)
-            job["warnings"].append("Trend & Retest: signalerna kontrollerade mot de fem senaste marknadsdatumen i hämtade kursserier ("+latest_dates[-1]+").")
+                    })
         job["results"].sort(key=lambda x:(x["pattern"],x["ticker"]))
         if job.get("state") != "stopped":
             job["state"]="done"
             job["stage"]="Scanning färdig"
-            job["warnings"].append("Trend & Retest: " + str(job.get("trend_eligible", 0)) +
-                                   " aktier med minst 60 dagsljus med positiv volym.")
     except Exception as exc:
         job["state"]="error"
         job["stage"]="Scanning misslyckades"
