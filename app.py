@@ -657,6 +657,7 @@ class BasicScanOptions(BaseModel):
     ngm: bool = True
     spotlight: bool = True
     method: str = "two_candles"
+    xact: bool = True
 
 BASIC_JOBS = {}
 
@@ -1009,23 +1010,53 @@ def weekly_daily_reclaim(bars):
     return {"weekly_red_start":str(w1), "weekly_green_start":str(w2),
             "daily_red_date":red_day["date"], "daily_green_date":green_day["date"]}
 
+# Curated primary Stockholm listings, long exposure only. The history loader
+# verifies SEK, and does not fabricate quotes for newly listed funds.
+XACT_LONG_ETFS = (
+    ("XACTHDIV", "XACTHDIV.ST", "XACT Norden Högutdelande", "Utdelande ETF"),
+    ("XACT_NORDEN", "XACT-NORDEN.ST", "XACT Norden", "Aktie-ETF"),
+    ("XACT_SVERIGE", "XACT-SVERIGE.ST", "XACT Sverige", "Aktie-ETF"),
+    ("XACT_OMXS30", "XACT-OMXS30.ST", "XACT OMXS30 ESG", "Aktie-ETF"),
+    ("XACT_SMABOLAG", "XACT-SMABOLAG.ST", "XACT Svenska Småbolag", "Aktie-ETF"),
+    ("XACT_OBLIGATION", "XACT-OBLIGATION.ST", "XACT Obligation", "Ränte-ETF"),
+    ("XACTEUR", "XACTEUR.ST", "XACT Europa", "Aktie-ETF"),
+    ("XACTGLO", "XACTGLO.ST", "XACT Global", "Aktie-ETF"),
+    ("XACTUSA", "XACTUSA.ST", "XACT USA", "Aktie-ETF"),
+    ("XACT_BULL", "XACT-BULL.ST", "XACT Bull", "HÄVSTÅNG 1,5× dagligen"),
+    ("XACT_BULL_2", "XACT-BULL-2.ST", "XACT Bull 2", "HÄVSTÅNG 2× dagligen"),
+)
+
+def xact_long_universe():
+    return [{"ticker": ticker, "symbol": symbol, "name": name,
+             "exchange": "XACT", "instrument_type": category}
+            for ticker, symbol, name, category in XACT_LONG_ETFS]
+
 def run_unified_scan(job_id, options):
     job = BASIC_JOBS[job_id]
     try:
         job["stage"] = "Hämtar instrumentlista från datakällorna (kan ta en stund)"
-        items, note = universe("SE")
+        # XACT-only mode need not fetch the large stock universe.
+        items, note = (universe("SE") if (options.nasdaq_stockholm or options.first_north or options.ngm or options.spotlight)
+                       else ([], "XACT: kuraterade Stockholm-listningar i SEK."))
         job["stage"] = "Instrumentlista hämtad – kontrollerar dagskurser"
         allowed = set()
         if options.nasdaq_stockholm: allowed.add("OMXSTO")
         if options.first_north: allowed.add("FIRST_NORTH")
         if options.ngm: allowed.add("NGM")
         if options.spotlight: allowed.add("SPOTLIGHT")
-        selected = list({x["symbol"]:x for x in items if x.get("exchange") in allowed}.values())
+        # Keep XACT in its own group and never import Bear or duplicate
+        # primary/alternate listings through the dynamic equity feed.
+        selected = list({x["symbol"]:x for x in items if x.get("exchange") in allowed
+                         and not x.get("ticker","").upper().startswith("XACT")
+                         and not x.get("symbol","").upper().startswith("XACT")}.values())
+        if options.xact:
+            selected.extend(xact_long_universe())
+            note += " XACT: 11 ETF:er, endast lång exponering. Bull/Bull 2 har daglig hävstång. Köpen sker inte automatiskt."
         job["total"] = len(selected)
         job["source_note"] = note
         job["diagnostics"] = {"LOOMIS": "Väntar på kurskontroll"}
         job["market_counts"] = {k:sum(x.get("exchange")==k for x in selected)
-                                for k in ("OMXSTO","FIRST_NORTH","NGM","SPOTLIGHT")}
+                                for k in ("OMXSTO","FIRST_NORTH","NGM","SPOTLIGHT","XACT")}
         if options.spotlight and not job["market_counts"].get("SPOTLIGHT"):
             job["warnings"].append("Spotlight: inga instrument hämtade; täckning saknas.")
         if options.first_north and not job["market_counts"]["FIRST_NORTH"]:
@@ -1051,7 +1082,7 @@ def run_unified_scan(job_id, options):
                     break
                 item,bars,error=future.result()
                 job["processed"] += 1
-                if item["ticker"] in ("LOOMIS","NOBA","OCTV_SDB","OCTV-SDB","TRUE_B"):
+                if item["ticker"] in ("LOOMIS","NOBA","OCTV_SDB","OCTV-SDB","TRUE_B") or item.get("exchange")=="XACT":
                     job["diagnostics"][item["ticker"]] = ("Kursfel: " + error) if error else (
                         "Senaste datum: " + bars[-1]["date"] + "; O/C: " +
                         str(round(bars[-2]["open"],2)) + "/" + str(round(bars[-2]["close"],2)) +
@@ -1080,6 +1111,7 @@ def run_unified_scan(job_id, options):
                     job["results"].append({
                         "ticker":item["ticker"],"name":item["name"],
                         "symbol":item["symbol"],"exchange":item.get("exchange"),
+                        "instrument_type":item.get("instrument_type"),
                         "date":last["date"],"pattern":method,
                         "confirmed":confirmed,
                         "status":("FYRA – LIMIT NÄSTA BÖRSDAG" if method == "klar_fyra" else
@@ -1102,7 +1134,7 @@ def run_unified_scan(job_id, options):
 
 @app.post("/api/unified-scan")
 def start_unified_scan(o: BasicScanOptions):
-    if not (o.nasdaq_stockholm or o.first_north or o.ngm):
+    if not (o.nasdaq_stockholm or o.first_north or o.ngm or o.xact):
         return {"error":"Välj minst en verifierad marknad"}
     if not (0 <= o.min_price <= o.max_price <= 10000000):
         return {"error":"Ogiltigt prisintervall"}
