@@ -923,6 +923,9 @@ def unified_patterns(bars):
                 and confirmation["close"] > confirmation["open"]
                 and confirmation["close"] > red["open"]):
             out.append(("klar_klick", red, confirmation))
+            # KLAR DNA: same RGG signal with L3 opening strictly below L1 open.
+            if confirmation["open"] < red["open"]:
+                out.append(("klar_dna", red, confirmation))
         # Tre gröna: L1 green, L2 gap under L1 open and close within L1 body,
         # L3 green and closes above L1 close. Identical to the research rule.
         first, second, third = bars[-3:]
@@ -1105,6 +1108,8 @@ def run_unified_scan(job_id, options):
                         continue
                     entry, stop = ((red["close"], red["open"]) if method == "klar_tre_grona"
                                    else (red["open"], red["close"]))
+                    if method == "klar_dna":
+                        stop = bars[-2]["low"]  # L2 low, as in the winner DNA study
                     if entry <= stop:
                         continue
                     confirmed = method != "two_candles"
@@ -1115,6 +1120,7 @@ def run_unified_scan(job_id, options):
                         "date":last["date"],"pattern":method,
                         "confirmed":confirmed,
                         "status":("FYRA – LIMIT NÄSTA BÖRSDAG" if method == "klar_fyra" else
+                                  "KLAR DNA – BEKRÄFTAD" if method == "klar_dna" else
                                   "TRE GRÖNA – BEKRÄFTAD" if method == "klar_tre_grona" else
                                   "RRG GAP INUTI – BEKRÄFTAD" if method == "klar_rrg_inuti" else
                                   "RRG GAP ÖVER – BEKRÄFTAD" if method == "klar_rrg_over" else
